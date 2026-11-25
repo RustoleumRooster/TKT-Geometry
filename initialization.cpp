@@ -17,6 +17,7 @@
 #include "edit_env.h"
 #include "SceneTool.h"
 #include "LightSystemTool.h"
+#include "ClipDebugTool.h"
 
 extern IrrlichtDevice* device;
 extern GUI_layout* gui_layout;
@@ -134,6 +135,10 @@ void initialize_tools(geometry_scene* scene, gui::IGUIEnvironment* gui, multi_to
     light_system_base->set_scene(scene);
     light_system_base->initialize();
     Light_System_Tool::initialize(light_system_base, tool_panel);
+
+    Clip_Debug_Base* clip_debug_base = new Clip_Debug_Base(L"Clip Debug", GUI_ID_CLIP_DEBUG_BASE, gui, tool_panel);
+    clip_debug_base->set_scene(scene);
+    Clip_Debug_Tool::initialize(clip_debug_base, tool_panel);
 }
 
 void initialize_set_scene(geometry_scene* scene)
@@ -149,6 +154,7 @@ void initialize_set_scene(geometry_scene* scene)
     Material_Buffers_Tool::get_base()->set_scene(scene);
     Material_Buffers_Tool::get_base2()->set_scene(scene);
     Light_System_Tool::get_base()->set_scene(scene);
+    Clip_Debug_Tool::get_base()->set_scene(scene);
 
     Node_Classes_Tool::get_base()->set_scene(scene);
     Node_Instances_Tool::get_base()->set_scene(scene);

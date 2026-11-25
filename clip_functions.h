@@ -15,6 +15,7 @@ void reset_testclip_timers();
 void print_testclip_timers();
 
 struct clip_results;
+class clip_debug_capture;
 
 template<bool bAccelerate>
 void make_result(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int rule, int rule2, bool overwrite, polyfold& result, clip_results& results, LineHolder& graph);
@@ -36,8 +37,9 @@ int classify_loop(polyfold& pf, int f_i, int p_i, polyfold& pf2, int rule, int r
 //void do_initial_topology(polyfold& pf4, polyfold& pf5, const std::vector<BVH_intersection_struct>&, LineHolder& graph);
 
 void clip_poly_no_acceleration(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph);
-void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph);
-void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph);
+//the optional clip_debug_capture records the intermediate stages (see clip_debug.h)
+void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph, clip_debug_capture* dbg = NULL);
+void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph, clip_debug_capture* dbg = NULL);
 
 void clip_poly_accelerated2(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph);
 

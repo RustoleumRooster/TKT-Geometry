@@ -45,6 +45,8 @@ extern irr::video::ITexture* med_circle_tex_red_not_selected;
 //
 //
 
+panel_debug_view* TestPanel_3D::debug_view = NULL;
+
 TestPanel_3D::TestPanel_3D(IGUIEnvironment* environment, video::IVideoDriver* driver, IGUIElement* parent, s32 id, core::rect<s32> rectangle)
     : TestPanel(environment, driver, parent, id, rectangle)
 {
@@ -715,6 +717,9 @@ bool TestPanel_3D::get_click_face(int x, int y, click_brush_info& ret)
 
 void TestPanel_3D::left_click(core::vector2di pos)
 {
+    if (debug_view)
+        return;
+
     std::vector<int> old_sel_faces = geo_scene->getSelectedFaces();
     std::vector<Reflected_SceneNode*> old_sel_nodes = geo_scene->getSelectedNodes();
     std::vector<int> old_sel_brushes = geo_scene->getBrushSelection();
@@ -1323,7 +1328,11 @@ void TestPanel_3D::render()
     driver->setRenderTarget(getImage(), true, true, video::SColor(255, 16, 16, 16));
     
     getCamera()->render();
-    if (view_style == PANEL3D_VIEW_TRIANGLES)
+    if (debug_view)
+    {
+        debug_view->draw(driver);
+    }
+    else if (view_style == PANEL3D_VIEW_TRIANGLES)
     {
         /*video::SMaterial someMaterial;
         someMaterial.Lighting = false;

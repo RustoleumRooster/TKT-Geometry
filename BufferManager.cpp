@@ -138,13 +138,10 @@ void MeshNode_Interface_Edit::generate_mesh_node()
 
     this->m_mesh = new scene::SMesh;
 
-    this->refresh_material_groups();
-
     this->generate_mesh_buffer(m_mesh);
     this->generate_uvs();
     
     this->fill_raw_vertices_buffer();
-    this->generate_lightmap_info();
 }
 
 void MeshNode_Interface_Edit::generate_lightmap_info()
@@ -290,17 +287,21 @@ void MeshNode_Interface_Edit::generate_mesh_buffer(SMesh* mesh)
 
     this->face_to_mb_buffer.assign(pf->faces.size(), -1);
 
-    for (int t_i = 0; t_i < materials_used.size(); t_i++)
+    //One buffer per face, in element / surface order. Doesn't use the material list, so the
+    //buffers stay valid when only surface materials or lightmap sizes change (rebuild_materials).
+    for (int e_i = 1; e_i < geo_scene->elements.size(); e_i++)
     {
-
-        int total_indices = 0;
-
-        std::vector<triangle_holder> triangle_groups;
-
-        for (std::pair<int, int> surf : materials_used[t_i].surfaces)
+        for (int s_i = 0; s_i < geo_scene->elements[e_i].surfaces.size(); s_i++)
         {
-            int e_i = geo_scene->get_element_index_by_id(surf.first);
-            int s_i = surf.second;
+            bool has_loops = false;
+            for (int f_i : geo_scene->elements[e_i].surfaces[s_i].my_faces)
+            {
+                if (geo_scene->elements[e_i].geometry.faces[f_i].loops.size() > 0)
+                    has_loops = true;
+            }
+
+            if (!has_loops)
+                continue;
 
             surface_index.data[surface_index.offset[e_i] + s_i].begin_i = i_count;
 

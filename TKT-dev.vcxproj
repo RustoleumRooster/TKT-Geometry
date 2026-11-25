@@ -212,6 +212,7 @@
     <ClCompile Include="reflected_nodes.cpp" />
     <ClCompile Include="Refl_Primitives.cpp" />
     <ClCompile Include="RenderTargetsTool.cpp" />
+    <ClCompile Include="ClipDebugTool.cpp" />
     <ClCompile Include="SceneTool.cpp" />
     <ClCompile Include="scrollbar2.cpp" />
     <ClCompile Include="NodeClassesTool.cpp" />
@@ -286,6 +287,8 @@
     <ClInclude Include="Reflection.h" />
     <ClInclude Include="reflect_custom_types.h" />
     <ClInclude Include="RenderTargetsTool.h" />
+    <ClInclude Include="ClipDebugTool.h" />
+    <ClInclude Include="clip_debug.h" />
     <ClInclude Include="SceneTool.h" />
     <ClInclude Include="scrollbar2.h" />
     <ClInclude Include="ShaderCallbacks.h" />

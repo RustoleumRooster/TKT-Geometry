@@ -213,6 +213,8 @@ void Lightmap_Resize_Base::write_obj_by_field(reflect::TypeDescriptor_Struct* fl
             m->type->copy((char*)lm_info + offset_to, (char*)obj + offset_from);
 
             lm_info->bOverrideSize = true;
+
+            g_scene->setFinalMeshDirty();
         }
         /*
         for (std::pair<int, int> idx : g_scene->getSelectedBlocks())
@@ -301,19 +303,10 @@ void Lightmap_Resize_Base::initialize()
 
 void Lightmap_Resize_Base::ApplyResize()
 {
-   for(const TextureMaterial& mg : g_scene->geoNode()->edit_meshnode_interface.get_materials_used())
-    {
-       for (const Lightmap_Block& block : mg.blocks)
-       {
-           if (block.bOverrideSize == true)
-           {
-               geo_element* e = g_scene->geoNode()->get_element_by_id(block.element_id);
-               e->surfaces[block.surface_no].lightmap_info.bOverrideSize = true;
-               e->surfaces[block.surface_no].lightmap_info.height = block.height;
-               e->surfaces[block.surface_no].lightmap_info.width = block.width;
-           }
-       }
-    }
+    //write_obj_by_field already put the new size in the surface. In the final view, leave it for
+    //later: the mesh being displayed would be replaced
+    if (g_scene->IsEditNode())
+        g_scene->geoNode()->update_materials();
 }
 
 
@@ -1145,6 +1138,36 @@ bool Material_Buffers_Widget::OnEvent(const SEvent& event)
 
             return true;
         }
+        else if (event.UserEvent.UserData1 == USER_EVENT_MATERIALS_REBUILT)
+        {
+            //the list may have a different length, so the form has to be made again
+            my_base->read_materials();
+
+            my_widget->remove();
+
+            core::rect<s32> pr(0, 0, getRelativePosition().getWidth(), getRelativePosition().getHeight());
+            my_widget = new Reflected_Widget_EditArea(Environment, edit_panel, g_scene, my_base, my_ID + 2, pr);
+            my_widget->show(false, my_base->getObj());
+            my_widget->drop();
+
+            //buffer numbers changed too
+            int mg = -1;
+            if (g_scene->getSelectedFaces().size() > 0)
+                mg = g_scene->geoNode()->final_meshnode_interface.get_buffer_index_by_face(g_scene->getSelectedFaces()[0]);
+
+            g_scene->set_selected_material_group(mg);
+
+            MyEventReceiver* event_receiver = (MyEventReceiver*)device->getEventReceiver();
+            SEvent e;
+            e.EventType = EET_USER_EVENT;
+            e.UserEvent.UserData1 = USER_EVENT_MATERIAL_GROUP_SELECTION_CHANGED;
+            event_receiver->OnEvent(e);
+
+            if (sub_widget)
+                sub_widget->setRelativePosition(core::position2di(0, my_base->getWidgetHeight()));
+
+            return true;
+        }
         else if (event.UserEvent.UserData1 == USER_EVENT_MATERIAL_GROUP_SELECTION_CHANGED)
         {
             int sel = g_scene->get_selected_material_group();
@@ -1303,10 +1326,8 @@ Material_Buffers_Base::~Material_Buffers_Base()
         delete uv_edit;
 }
 
-void Material_Buffers_Base::show()
+void Material_Buffers_Base::read_materials()
 {
-    refresh_panel_view();
-
     const std::vector<TextureMaterial>& materials = g_scene->geoNode()->final_meshnode_interface.get_materials_used();
     m_struct.nBuffers = materials.size();
 
@@ -1323,6 +1344,18 @@ void Material_Buffers_Base::show()
         mgs.selected = false;
         m_struct.material_groups.push_back(mgs);
     }
+
+    if (selection >= m_struct.nBuffers)
+        selection = -1;
+}
+
+void Material_Buffers_Base::show()
+{
+    if (g_scene->IsEditNode())
+        g_scene->geoNode()->update_materials();
+
+    refresh_panel_view();
+    read_materials();
 
     core::rect<s32> client_rect(core::vector2di(0, 0),
         core::dimension2du(this->panel->getClientRect()->getAbsolutePosition().getWidth(),
@@ -1427,7 +1460,7 @@ void Material_Buffers_Base::init_member(reflect::TypeDescriptor_Struct* flat_typ
 
 std::string Material_Buffers_Base::GetSelectedString()
 {
-    if (selection != -1)
+    if (selection >= 0 && selection < m_struct.material_groups.size())
     {
         int mg = m_struct.material_groups[selection].material_group;
         return Material_Groups_Tool::get_base()->getMaterialGroup(mg).name;
@@ -1437,7 +1470,7 @@ std::string Material_Buffers_Base::GetSelectedString()
 
 TextureInfo* Material_Buffers_Base::GetSelectedTexture()
 {
-    if (selection != -1)
+    if (selection >= 0 && selection < m_struct.material_groups.size())
     {
         return m_struct.material_groups[selection].texture;
 

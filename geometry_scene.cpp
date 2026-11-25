@@ -130,6 +130,7 @@ void Geometry_Scene_File_IO::ReadFromFiles(SceneCoordinator* sc)
             //scene0->geoNode()->set_originals();
             scene0->geoNode()->build_total_geometry();
             scene0->geoNode()->generate_meshes();
+            scene0->geoNode()->rebuild_materials();
 
             sc->scenes.push_back(reflect::pointer<geometry_scene>{scene0});
         }
@@ -636,7 +637,7 @@ void SceneCoordinator::rebuild_dirty_meshbuffers()
 {
     for (geometry_scene* scene : this->scenes)
     {
-        scene->geoNode()->recalculate_final_meshbuffer();
+        scene->geoNode()->update_materials();
     }
 }
 
@@ -1491,9 +1492,6 @@ void geometry_scene::buildSceneGraph(bool addObjects, int light_mode, bool final
         }
     }
     
-   // if(finalscene)
-   //     geometry_stack->recalculate_final_meshbuffer();
-
     count = 0;
     child_list = editor_nodes->getChildren();
     for (core::list<scene::ISceneNode*>::Iterator it = child_list.begin(); it != child_list.end(); ++it)

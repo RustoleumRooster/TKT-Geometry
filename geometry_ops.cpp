@@ -16,6 +16,7 @@
 #include <chrono>
 
 #include "clip_functions.h"
+#include "clip_debug.h"
 
 using namespace std;
 
@@ -791,6 +792,7 @@ void GeometryStack::rebuild_geometry(bool only_build_new_geometry)
     START_TIMER()
 
     generate_meshes();
+    rebuild_materials();
 
     INC_TIMER(generate_meshes_time)
 
@@ -1015,6 +1017,102 @@ void GeometryStack::clip_active_brush_plane_geometry()
     this->elements[0].brush = cube;
 }
 
+//The setup for each operation has to match the function it stands in for: rebuild_geometry
+//(for an element at the end of the list), clip_active_brush or intersect_active_brush
+void GeometryStack::capture_active_brush_clip(int op, clip_debug_capture& capture)
+{
+    LineHolder nograph;
+    clip_results results;
+    results.n_intersections = 0;
+
+    capture.clear();
+    capture.op = op;
+
+    geo_element el = this->elements[0];
+    polyfold& brush = el.brush;
+
+    const bool is_build = (op == CLIP_OP_ADD || op == CLIP_OP_SUBTRACT || op == CLIP_OP_SEMISOLID);
+
+    if (is_build && brush.topology == TOP_UNDEF)
+        split_terrain_tiles(el);
+
+    const bool is_plane = (op == CLIP_OP_SEMISOLID || op == CLIP_OP_CLIP_BRUSH) &&
+        brush.topology != TOP_CONVEX && brush.topology != TOP_CONCAVE;
+
+    if (op == CLIP_OP_INTERSECT_BRUSH)
+        brush.make_convex();
+    else if (op == CLIP_OP_CLIP_BRUSH && !is_plane)
+        brush.make_concave();
+
+    if (op != CLIP_OP_INTERSECT_BRUSH)
+        brush.recalc_bbox();
+
+    std::vector<polyfold*> polies;
+    std::vector<std::vector<poly_surface>> surfaces;
+
+    for (int j = 1; j < this->elements.size(); j++)
+    {
+        geo_element& other = this->elements[j];
+        core::aabbox3df bbox = other.brush.bbox;
+
+        //rebuild_geometry refreshes the element bboxes first, the brush operations don't
+        if (is_build)
+        {
+            polyfold temp = other.brush;
+            temp.recalc_bbox();
+            bbox = temp.bbox;
+        }
+
+        if (other.has_geometry() &&
+            (other.type == GEO_SUBTRACT || other.type == GEO_ADD) &&
+            BoxIntersectsWithBox(brush.bbox, bbox))
+        {
+            polies.push_back(&other.geometry);
+            surfaces.push_back(other.surfaces);
+        }
+    }
+
+    capture.n_scene_brushes = polies.size();
+
+    polyfold combo;
+
+    if (is_build)
+    {
+        if (polies.size() > 0 || op == CLIP_OP_SEMISOLID)
+            combine_polyfolds(polies, combo);
+
+        if (this->base_type == GEO_EMPTY)
+            combo.topology = TOP_CONVEX;
+        else if (this->base_type == GEO_SOLID)
+            combo.topology = TOP_CONCAVE;
+    }
+    else if (is_plane)
+    {
+        combine_polyfolds(polies, combo);
+    }
+    else
+    {
+        std::vector<poly_surface> new_surfaces;
+        combine_polyfolds(polies, surfaces, combo, new_surfaces);
+    }
+
+    if (op == CLIP_OP_ADD || (op == CLIP_OP_SEMISOLID && !is_plane))
+        brush.make_convex();
+    else if (op == CLIP_OP_SUBTRACT)
+        brush.make_concave();
+
+    polyfold geometry;
+    geometry = brush;
+
+    if (op == CLIP_OP_SEMISOLID || is_plane)
+        clip_poly_accelerated_single(geometry, combo, GEO_ADD, base_type, results, nograph, &capture);
+    else
+    {
+        const int rule = (op == CLIP_OP_SUBTRACT || op == CLIP_OP_INTERSECT_BRUSH) ? GEO_SUBTRACT : GEO_ADD;
+        clip_poly_accelerated(geometry, combo, rule, base_type, results, nograph, &capture);
+    }
+}
+
 void GeometryStack::clear_scene()
 {
     geo_element active_brush = this->elements[0];
@@ -1053,19 +1151,45 @@ polyfold GeometryStack::get_intersecting_geometry(const polyfold& pf)
     return combo;
 }
 
-void GeometryStack::recalculate_final_meshbuffer()
+void GeometryStack::rebuild_materials()
 {
-    if (final_mesh_dirty)
-    {
-        std::cout << "recalculating meshbuffers\n";
-        //final_meshnode_interface.refresh_material_groups(this);
-        edit_meshnode_interface.refresh_material_groups();
-        edit_meshnode_interface.generate_lightmap_info();
+    edit_meshnode_interface.refresh_material_groups();
+    edit_meshnode_interface.generate_lightmap_info();
 
-        final_meshnode_interface.generate_mesh_node();
-        final_meshnode_interface.generate_lightmap_info();
-        final_mesh_dirty = false;
-    }
+    final_meshnode_interface.generate_mesh_node();
+    final_meshnode_interface.generate_lightmap_info();
+
+    final_mesh_dirty = false;
+}
+
+bool GeometryStack::update_materials()
+{
+    //no meshes yet: the first geometry build will do this
+    if (!final_mesh_dirty || !edit_meshnode_interface.getMesh())
+        return false;
+
+    std::cout << "rebuilding materials and lightmap layouts\n";
+
+    rebuild_materials();
+
+    //The edit mesh keeps its buffers, but has new lightmap uvs: any lightmap textures on it belong
+    //to the old layout, and the vertices need to be sent to the GPU again
+    scene::SMesh* mesh = edit_meshnode_interface.getMesh();
+
+    for (u32 i = 0; i < mesh->getMeshBufferCount(); i++)
+        mesh->getMeshBuffer(i)->getMaterial().setTexture(1, NULL);
+
+    mesh->setDirty(scene::EBT_VERTEX);
+
+    if (my_MeshNode && b_isEditNode)
+        my_MeshNode->copyMaterials();
+
+    SEvent event;
+    event.EventType = EET_USER_EVENT;
+    event.UserEvent.UserData1 = USER_EVENT_MATERIALS_REBUILT;
+    event_receiver->OnEvent(event);
+
+    return true;
 }
 
 triangle_holder* GeometryStack::get_triangles_for_face(int f_i)
@@ -1320,7 +1444,7 @@ void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
 
     if (finalMesh) //final mesh
     {
-        recalculate_final_meshbuffer();
+        update_materials();
 
         b_isEditNode = false;
         this->my_MeshNode = final_meshnode_interface.addMeshSceneNode(this, SceneManager, this);
@@ -1374,6 +1498,7 @@ void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
     my_MeshNode->setVisible(true);
 }
 
+//Only the geometry-dependent part; must be followed by rebuild_materials
 void GeometryStack::generate_meshes()
 {
     trianglize_total_geometry();
@@ -1387,9 +1512,6 @@ void GeometryStack::generate_meshes()
     }
 
     edit_meshnode_interface.generate_mesh_node();
-    final_meshnode_interface.generate_mesh_node();
-    final_meshnode_interface.generate_lightmap_info();
-
 }
 
 void GeometryStack::set_lightmap_config(int n)

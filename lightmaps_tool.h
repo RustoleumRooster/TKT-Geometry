@@ -224,6 +224,7 @@ public:
 
     virtual void show();
     void refresh();
+    void read_materials();
     void select(int sel);
     virtual void set_scene(geometry_scene* gs) override;
 

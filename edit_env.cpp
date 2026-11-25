@@ -26,6 +26,7 @@
 #include "RenderTargetsTool.h"
 #include "SceneTool.h"
 #include "LightSystemTool.h"
+#include "ClipDebugTool.h"
 
 #include <sstream>
 
@@ -349,6 +350,11 @@ void OnMenuItemSelected(IGUIContextMenu* menu)
         Light_System_Tool::show();
         break;
     }
+    case GUI_ID_MENU_VIEW_CLIP_DEBUG:
+    {
+        Clip_Debug_Tool::show();
+        break;
+    }
     case GUI_ID_MENU_VIEW_GEOSETTINGS:
     {
         Geo_Settings_Tool::show();
@@ -484,6 +490,16 @@ bool MyEventReceiver::OnEvent(const SEvent& event)
                                     ss << p.c_str();
                                     ss << g_scene->get_lightmap_file_string(1);
                                     //vk.run_sunlight(g_scene, &g_scene->geoNode()->get_lightmap_config(1), ss.str(),new_lightmaps);
+                                }
+
+                                //light the current material list and lightmap layout
+                                if (g_scene->geoNode()->update_materials() && !g_scene->IsEditNode())
+                                {
+                                    //the final mesh on display was just replaced
+                                    SEvent e;
+                                    e.EventType = EET_USER_EVENT;
+                                    e.UserEvent.UserData1 = USER_EVENT_GEOMETRY_REBUILT;
+                                    ((MyEventReceiver*)device->getEventReceiver())->OnEvent(e);
                                 }
 
                                 g_scene->geoNode()->get_lightmap_config().run_sunlight(g_scene);
@@ -821,6 +837,7 @@ void GUI_layout::menu_layout()
     submenu->addItem(L"UV Editor", GUI_ID_MENU_VIEW_UV_EDITOR, true, false, false, false);
     submenu->addItem(L"Scene Instances", GUI_ID_MENU_VIEW_SCENE_INSTANCES, true, false, false, false);
     submenu->addItem(L"Light System", GUI_ID_MENU_VIEW_LIGHT_SYSTEM, true, false, false, false);
+    submenu->addItem(L"Clip Debug", GUI_ID_MENU_VIEW_CLIP_DEBUG, true, false, false, false);
 
     menu->addItem(L"Brushes", -1, true, true);
     submenu = menu->getSubMenu(4);

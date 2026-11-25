@@ -79,6 +79,7 @@ public:
 
 
 class Lightmap_Manager;
+class clip_debug_capture;
 class MyEventReceiver;
 class Node_Classes_Base;
 class Material_Groups_Base;
@@ -105,12 +106,26 @@ public:
     void subtract();
     void add_semisolid();
     void add_plane();
+    //Runs the CSG, then regenerates everything derived from it (including rebuild_materials)
     void rebuild_geometry(bool = false);
+
+    //Regenerates only what depends on surface properties (texture, material group, lightmap size):
+    //the material list, the lightmap layouts and the final mesh. Geometry and edit mesh buffers are kept.
+    void rebuild_materials();
+
+    //Calls rebuild_materials if a surface property changed since the last time (see setFinalMeshDirty).
+    //Returns true if anything was rebuilt.
+    bool update_materials();
+
     void clear_scene();
 
     void intersect_active_brush();
     void clip_active_brush();
     void clip_active_brush_plane_geometry();
+
+    //Runs one operation (CLIP_OP_*) with the active brush, recording the stages of the clip.
+    //Nothing in the scene is changed, including the active brush.
+    void capture_active_brush_clip(int op, clip_debug_capture& capture);
 
     polyfold get_intersecting_geometry(const polyfold& pf);
     void build_intersecting_target(const polyfold& pf, polyfold& out);
@@ -120,7 +135,6 @@ public:
     void buildSceneNode(bool finalMesh, int light_mode);
     scene::CMeshSceneNode* getMeshNode() { return my_MeshNode; }
     void setFinalMeshDirty(bool dirty = true) { final_mesh_dirty = dirty; }
-    void recalculate_final_meshbuffer();
 
     triangle_holder* get_triangles_for_face(int f_i);
 

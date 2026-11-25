@@ -4,6 +4,7 @@
 #include <irrlicht.h>
 #include "csg_classes.h"
 #include "clip_functions3.h"
+#include "clip_debug.h"
 
 void common_topology_inner_loop_1(polyfold& pf, polyfold& pf2, polyfold& pf4, polyfold& pf5, u16 face_i, u16 face_j, LineHolder& graph);
 void common_topology_inner_loop_2(polyfold& pf, polyfold& pf2, polyfold& pf4, polyfold& pf5, u16 face_i, u16 face_j, LineHolder& graph);
@@ -44,7 +45,8 @@ void do_common_topology(polyfold& pf, polyfold& pf2, polyfold& pf4, polyfold& pf
             }
 }
 
-inline void initial_topology_inner_loop(polyfold& pf4, polyfold& pf5, const core::plane3df& f2_plane, u16 e_i, u16 face_j)
+//The test parameter is for the clip debug tool
+inline void initial_topology_inner_loop(polyfold& pf4, polyfold& pf5, const core::plane3df& f2_plane, u16 e_i, u16 face_j, clip_edge_face_test* test = NULL)
 {
     static LineHolder nograph;
     core::vector3df ipoint;
@@ -54,6 +56,14 @@ inline void initial_topology_inner_loop(polyfold& pf4, polyfold& pf5, const core
         && pf5.is_point_on_face(face_j, ipoint))
     {
         int new_v = pf4.find_point(ipoint);
+
+        if (test)
+        {
+            test->touches = true;
+            test->face = face_j;
+            test->point = ipoint;
+            test->vertex = new_v;
+        }
 
         if (new_v == pf4.edges[e_i].v0)
         {
@@ -71,6 +81,9 @@ inline void initial_topology_inner_loop(polyfold& pf4, polyfold& pf5, const core
             if (pf5.is_point_on_face(face_j, ipoint))
             {
                 int RES = pf5.classify_point(face_j, v0, v1, nograph);
+
+                if (test)
+                    test->topology = RES;
 
                 if (RES == TOP_FRONT)
                     pf4.edges[e_i].topo_group = 0;

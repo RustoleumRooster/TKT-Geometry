@@ -456,6 +456,7 @@ class polyfold
 
     int classify_point(int face_i, core::vector3df v0, core::vector3df v1, LineHolder&);
     int classify_point(core::vector3df v0, LineHolder& graph);
+    int classify_point_cone(core::vector3df v0, core::vector3df v1) const;
     int classify_point_edge(int v_i, core::vector3df v0, core::vector3df v1);
     int classify_point_face(int v_i, core::vector3df point);
 
@@ -564,6 +565,9 @@ class polyfold
 
     REFLECT()
 };
+
+//Selects how classify_point handles complex points, see classify_point_cone
+extern bool use_cone_classification;
 
 bool BoxIntersectsWithBox(const core::aabbox3d<f32>& A, const core::aabbox3d<f32>& B);
 

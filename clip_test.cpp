@@ -5,6 +5,7 @@
 #include "clip_functions.h"
 #include "clip_functions2.h"
 #include "clip_functions3.h"
+#include "clip_debug.h"
 
 #include "tolerances.h"
 #include <chrono>
@@ -272,7 +273,8 @@ void print_testclip_timers()
 #define RET_LOOP_POSITIVE 0
 #define RET_LOOP_NEGATIVE 1
 
-inline int make_result_inner_loop(const polyfold& pf4, polyfold& pf5, polyfold& pf2, u16 f_i, u16 f_j, u16 p_i, poly_face& f_p, poly_face& f_n, int rule, bool overwrite)
+//static, because clip_test_2.cpp has a function with the same name and breakpoints should land in this one
+static int make_result_inner_loop(const polyfold& pf4, polyfold& pf5, polyfold& pf2, u16 f_i, u16 f_j, u16 p_i, int rule, bool overwrite)
 {
     LineHolder nograph;
 
@@ -375,8 +377,100 @@ inline int make_result_inner_loop(const polyfold& pf4, polyfold& pf5, polyfold& 
     return RET_LOOP_UNKNOWN;
 }
 
+//Decides whether a loop of pf4 is kept (RET_LOOP_POSITIVE) or not (RET_LOOP_NEGATIVE)
+//The test parameter is for the clip debug tool
+template<bool bAccelerateEdges>
+static int classify_result_loop(polyfold& pf4, polyfold& pf5, polyfold& pf2, int f_i, int p_i, int rule, int rule2, bool overwrite, LineHolder& graph, clip_loop_test* test = NULL)
+{
+    const poly_face& f = pf4.faces[f_i];
+    const poly_loop& loop = f.loops[p_i];
+
+    if (loop.vertices.size() == 0 || loop.topo_group == LOOP_UNDEF)
+    {
+        if (test)
+            test->skipped = true;
+
+        return RET_LOOP_UNKNOWN;
+    }
+
+    core::plane3df f_plane = core::plane3df(f.m_center, f.m_normal);
+
+    for (int f_j = 0; f_j < pf5.faces.size(); f_j++)
+    {
+        if (is_coplanar_point(f_plane, pf5.faces[f_j].m_center) &&
+            is_parallel_normal(f.m_normal, pf5.faces[f_j].m_normal))
+        {
+            int loop_res = make_result_inner_loop(pf4, pf5, pf2, f_i, f_j, p_i, rule, overwrite);
+
+            if (loop_res != RET_LOOP_UNKNOWN)
+            {
+                if (test)
+                    test->coplanar_face = f_j;
+
+                return loop_res;
+            }
+        }
+    }
+
+    int RES = classify_loop<bAccelerateEdges>(pf4, f_i, p_i, pf5, rule, rule2, graph);
+
+    if (test)
+        test->topology = RES;
+
+    if (RES == TOP_FRONT)
+    {
+        if (loop.topo_group == LOOP_SOLID)
+            return RET_LOOP_POSITIVE;
+        else if (loop.topo_group == LOOP_HOLLOW)
+            return RET_LOOP_NEGATIVE;
+    }
+    else if (RES == TOP_BEHIND)
+    {
+        return RET_LOOP_NEGATIVE;
+    }
+
+    return RET_LOOP_UNKNOWN;
+}
+
+//Called by the "Loop" buttons of the clip debug tool: breakpoints set below here (or in the
+//functions above) are then hit for that one loop only
+void test_classify_loop(const clip_debug_context& context, int f_i, int p_i, clip_loop_test& test)
+{
+    test = clip_loop_test();
+
+    if (!context.valid())
+        return;
+
+    //fresh copies, so that every run starts from the same state
+    polyfold pf4(*context.pf4);
+    polyfold pf5(*context.pf5);
+    polyfold pf2(*context.pf2);
+
+    if (f_i < 0 || f_i >= (int)pf4.faces.size() || p_i < 0 || p_i >= (int)pf4.faces[f_i].loops.size())
+        return;
+
+    if (pf4.faces[f_i].temp_b == FACE_GEOMETRY_CHANGED)
+    {
+        if (context.accelerate_edges)
+            test.result = classify_result_loop<true>(pf4, pf5, pf2, f_i, p_i, context.rule, context.rule2, context.overwrite, test.graph, &test);
+        else
+            test.result = classify_result_loop<false>(pf4, pf5, pf2, f_i, p_i, context.rule, context.rule2, context.overwrite, test.graph, &test);
+    }
+    else
+    {
+        test.unchanged_face = true;
+
+        if (context.accelerate_edges)
+            test.topology = classify_loop<true>(pf4, f_i, p_i, pf5, context.rule, context.rule2, test.graph);
+        else
+            test.topology = classify_loop<false>(pf4, f_i, p_i, pf5, context.rule, context.rule2, test.graph);
+
+        test.result = (test.topology == TOP_BEHIND) ? RET_LOOP_NEGATIVE : RET_LOOP_POSITIVE;
+    }
+}
+
 template<bool bAccelerateEdges, bool bAccelerateVertices>
-void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int rule, int rule2, bool overwrite, polyfold& result, clip_results& results, LineHolder& graph, time_measure& my_timer, const std::vector<BVH_intersection_struct>& faces_faces)
+void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int rule, int rule2, bool overwrite, polyfold& result, clip_results& results, LineHolder& graph, time_measure& my_timer, const std::vector<BVH_intersection_struct>& faces_faces, clip_debug_capture* dbg = NULL, int dbg_side = 0)
 {
     auto startTime = std::chrono::high_resolution_clock::now();
     auto startTime2 = std::chrono::high_resolution_clock::now();
@@ -385,6 +479,9 @@ void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int
     float time;
 
     LineHolder nograph;
+
+    if (dbg)
+        dbg->record_context(dbg_side, pf4, pf5, pf2, rule, rule2, overwrite, bAccelerateEdges);
 
     polyfold positive;
     polyfold negative;
@@ -399,8 +496,6 @@ void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int
 
     for (int f_i = 0; f_i < pf4.faces.size(); f_i++)
     {
-        core::plane3df f_plane = core::plane3df(pf4.faces[f_i].m_center, pf4.faces[f_i].m_normal);
-
         poly_face& f_p = positive.faces[f_i];
         poly_face& f_n = negative.faces[f_i];
 
@@ -415,44 +510,12 @@ void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int
             {
                 for (int p_i = 0; p_i < pf4.faces[f_i].loops.size(); p_i++)
                 {
-                    if (pf4.faces[f_i].loops[p_i].vertices.size() > 0 && pf4.faces[f_i].loops[p_i].topo_group != LOOP_UNDEF)
-                    {
-                        for (int f_j = 0; f_j < pf5.faces.size(); f_j++)
-                        {
-                            if (is_coplanar_point(f_plane, pf5.faces[f_j].m_center) &&
-                                is_parallel_normal(pf4.faces[f_i].m_normal, pf5.faces[f_j].m_normal))
-                            {
-                                int loop_res = make_result_inner_loop(pf4, pf5, pf2, f_i, f_j, p_i, f_p, f_n, rule, overwrite);
+                    int loop_res = classify_result_loop<bAccelerateEdges>(pf4, pf5, pf2, f_i, p_i, rule, rule2, overwrite, graph);
 
-                                if(loop_res == RET_LOOP_POSITIVE)
-                                {
-                                    f_p.loops.push_back(pf4.faces[f_i].loops[p_i]);
-                                    goto FinishedWithLoop;
-                                }
-                                else if (loop_res == RET_LOOP_NEGATIVE)
-                                {
-                                    f_n.loops.push_back(pf4.faces[f_i].loops[p_i]);
-                                    goto FinishedWithLoop;
-                                }
-                            }
-                        }
-
-                        int RES = classify_loop<bAccelerateEdges>(pf4, f_i, p_i, pf5, rule, rule2, graph);
-
-                        if (RES == TOP_FRONT)
-                        {
-                            if (pf4.faces[f_i].loops[p_i].topo_group == LOOP_SOLID)
-                                f_p.loops.push_back(pf4.faces[f_i].loops[p_i]);
-                            else if (pf4.faces[f_i].loops[p_i].topo_group == LOOP_HOLLOW)
-                                f_n.loops.push_back(pf4.faces[f_i].loops[p_i]);
-                        }
-                        else if (RES == TOP_BEHIND)
-                        {
-                            f_n.loops.push_back(pf4.faces[f_i].loops[p_i]);
-                        }
-                    }
-                FinishedWithLoop:
-                    int unused_int = 0;
+                    if (loop_res == RET_LOOP_POSITIVE)
+                        f_p.loops.push_back(pf4.faces[f_i].loops[p_i]);
+                    else if (loop_res == RET_LOOP_NEGATIVE)
+                        f_n.loops.push_back(pf4.faces[f_i].loops[p_i]);
                 }
             }
         }
@@ -473,6 +536,9 @@ void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int
         }
     }
 
+    if (dbg)
+        dbg->snapshot_split(CLIP_STAGE_CLASSIFIED, dbg_side, pf4, pf, positive, negative);
+
     START_TIMER()
 
     positive.rebuild_faces_from_loops<bAccelerateEdges>(pf4);
@@ -491,6 +557,9 @@ void make_result7(polyfold& pf4, polyfold& pf5, polyfold& pf, polyfold& pf2, int
         if (negative.faces[f_i].loops.size() > 1)
             meld_loops(negative, f_i);
     }
+
+    if (dbg)
+        dbg->snapshot_split(CLIP_STAGE_MELDED, dbg_side, pf4, pf, positive, negative);
 
     START_TIMER()
 
@@ -775,12 +844,75 @@ void clip_poly_no_acceleration(polyfold& pf, polyfold& pf2, int rule, int base_t
 
 }
 
-void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph)
+//Called by the "Run Edge" button of the clip debug tool. Does what do_initial_topology does, for one edge
+void test_initial_topology(const clip_debug_edge_context& context, int e_i, clip_edge_test& test)
+{
+    test = clip_edge_test();
+
+    if (!context.valid() || e_i < 0 || e_i >= (int)context.pf4->edges.size())
+        return;
+
+    //fresh copies, so that every run starts from the same state
+    polyfold pf4(*context.pf4);
+    polyfold pf5(*context.pf5);
+
+    const int initial_group = pf4.edges[e_i].topo_group;
+
+    std::vector<int> faces;
+
+    if (context.accelerate)
+    {
+        for (const BVH_intersection_struct& hit : context.edges_faces)
+            if (hit.X == e_i)
+                faces.push_back(hit.Y);
+    }
+    else
+    {
+        for (int face_j = 0; face_j < pf5.faces.size(); face_j++)
+            faces.push_back(face_j);
+    }
+
+    for (int face_j : faces)
+    {
+        //the clip stops at the first face to give an answer. Here the remaining faces are tested as
+        //well, so that disagreements show up. The answer used by the clip always comes first
+        pf4.edges[e_i].topo_group = initial_group;
+
+        core::plane3df f2_plane = core::plane3df(pf5.faces[face_j].m_center, pf5.faces[face_j].m_normal);
+
+        clip_edge_face_test face_test;
+        initial_topology_inner_loop(pf4, pf5, f2_plane, e_i, face_j, &face_test);
+
+        if (face_test.touches)
+        {
+            //again with the original method, for comparison. Breakpoints are hit a second time for this face
+            const bool use_cone = use_cone_classification;
+            use_cone_classification = false;
+
+            clip_edge_face_test old_test;
+            pf4.edges[e_i].topo_group = initial_group;
+            initial_topology_inner_loop(pf4, pf5, f2_plane, e_i, face_j, &old_test);
+
+            use_cone_classification = use_cone;
+            face_test.topology_old = old_test.topology;
+
+            test.faces.push_back(face_test);
+
+            if (test.decided_by == -1 && (face_test.topology == TOP_FRONT || face_test.topology == TOP_BEHIND))
+                test.decided_by = test.faces.size() - 1;
+        }
+    }
+}
+
+void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph, clip_debug_capture* dbg)
 {
     LineHolder nograph;
 
     polyfold pf4 = pf;
     polyfold pf5 = pf2;
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_INPUT, pf4, pf5);
 
     auto startTime = std::chrono::high_resolution_clock::now();
     auto startTime2 = std::chrono::high_resolution_clock::now();
@@ -869,9 +1001,15 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
         n_intersections += sync_vertices(pf4, pf5);
         n_intersections += sync_vertices(pf5, pf4);
 
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_BISECTED, pf4, pf5);
+
     START_TIMER()
 
         results.n_intersections = n_intersections;
+
+    if (dbg)
+        dbg->n_intersections = n_intersections;
 
         if (n_intersections == 0)
         {
@@ -881,6 +1019,9 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
     START_TIMER()
 
         do_common_topology<true>(pf, pf2, pf4, pf5, intersect_info.faces_faces, graph);
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_COMMON_TOPOLOGY, pf4, pf5);
 
     INC_TIMER(left_timer, common_topology_time)
     INC_TIMER(right_timer, common_topology_time)
@@ -923,10 +1064,16 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
         if (accelerate_left)
         {
             pf4.edges_BVH.intersect_2(pf5.faces_BVH, edges_faces_45);
+            if (dbg)
+                dbg->record_edge_context(CLIP_SIDE_BRUSH, pf4, pf5, true, edges_faces_45);
+
             do_initial_topology<true>(pf4, pf5, edges_faces_45, nograph);
         }
         else
         {
+            if (dbg)
+                dbg->record_edge_context(CLIP_SIDE_BRUSH, pf4, pf5, false, edges_faces_45);
+
             do_initial_topology<false>(pf4, pf5, edges_faces_45, nograph);
         }
 
@@ -937,16 +1084,25 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
         if (accelerate_right)
         {
             pf5.edges_BVH.intersect_2(pf4.faces_BVH, edges_faces_54);
+            if (dbg)
+                dbg->record_edge_context(CLIP_SIDE_SCENE, pf5, pf4, true, edges_faces_54);
+
             do_initial_topology<true>(pf5, pf4, edges_faces_54, nograph);
         }
         else
         {
+            if (dbg)
+                dbg->record_edge_context(CLIP_SIDE_SCENE, pf5, pf4, false, edges_faces_54);
+
             do_initial_topology<false>(pf5, pf4, edges_faces_54, nograph);
         }
 
     INC_TIMER(right_timer, initial_topology_time)
 
     START_TIMER()
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_INITIAL_TOPOLOGY, pf4, pf5);
 
         if (accelerate_left)
             do_topology_groups<true>(pf4, pf5, rule, base_type, nograph);
@@ -964,6 +1120,9 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
 
     INC_TIMER(right_timer, topology_groups_time)
            
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_TOPOLOGY_GROUPS, pf4, pf5);
+
         for (int f_i = 0; f_i < pf4.faces.size(); f_i++)
             pf4.faces[f_i].temp_b = FACE_GEOMETRY_UNCHANGED;
 
@@ -1008,6 +1167,9 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
 
     INC_TIMER(right_timer, self_topology_loops_time)
 
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_LOOPS, pf4, pf5);
+
         for (int f_i = 0; f_i < pf4.faces.size(); f_i++)
             for (int p_i = 0; p_i < pf4.faces[f_i].loops.size(); p_i++)
                 pf4.faces[f_i].loops[p_i].flags = 0;
@@ -1033,14 +1195,14 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
 
         if (accelerate_left_vertices)
         {
-            make_result7<true, true>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+            make_result7<true, true>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
         }
         else
         {
             if (accelerate_left)
-                make_result7<true, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+                make_result7<true, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
             else
-                make_result7<false, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+                make_result7<false, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
         }
 
     START_TIMER()
@@ -1054,24 +1216,30 @@ void clip_poly_accelerated(polyfold& pf, polyfold& pf2, int rule, int base_type,
 
         if (accelerate_right_vertices)
         {
-            make_result7<true, true>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+            make_result7<true, true>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
         }
         else
         {
             if (accelerate_right)
-                make_result7<true, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+                make_result7<true, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
             else
-                make_result7<false, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+                make_result7<false, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
         }
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_RESULT, pf, pf2);
 }
 
 
-void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph)
+void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int base_type, clip_results& results, LineHolder& graph, clip_debug_capture* dbg)
 {
     LineHolder nograph;
 
     polyfold pf4 = pf;
     polyfold pf5 = pf2;
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_INPUT, pf4, pf5);
 
     auto startTime = std::chrono::high_resolution_clock::now();
     auto startTime2 = std::chrono::high_resolution_clock::now();
@@ -1113,7 +1281,13 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
     n_intersections += sync_vertices(pf4, pf5);
     n_intersections += sync_vertices(pf5, pf4);
 
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_BISECTED, pf4, pf5);
+
     results.n_intersections = n_intersections;
+
+    if (dbg)
+        dbg->n_intersections = n_intersections;
 
     if (n_intersections == 0)
     {
@@ -1121,6 +1295,9 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
     }
 
     do_common_topology<true>(pf, pf2, pf4, pf5, intersect_info.faces_faces, graph);
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_COMMON_TOPOLOGY, pf4, pf5);
 
     int N = pf4.edges.size() * pf5.faces.size();
     int M = pf5.edges.size() * pf4.faces.size();
@@ -1150,23 +1327,38 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
     if (accelerate_left)
     {
         pf4.edges_BVH.intersect_2(pf5.faces_BVH, edges_faces_45);
+        if (dbg)
+            dbg->record_edge_context(CLIP_SIDE_BRUSH, pf4, pf5, true, edges_faces_45);
+
         do_initial_topology<true>(pf4, pf5, edges_faces_45, nograph);
     }
     else
     {
+        if (dbg)
+            dbg->record_edge_context(CLIP_SIDE_BRUSH, pf4, pf5, false, edges_faces_45);
+
         do_initial_topology<false>(pf4, pf5, edges_faces_45, nograph);
     }
 
     if (accelerate_right)
     {
         pf5.edges_BVH.intersect_2(pf4.faces_BVH, edges_faces_54);
+        if (dbg)
+            dbg->record_edge_context(CLIP_SIDE_SCENE, pf5, pf4, true, edges_faces_54);
+
         do_initial_topology<true>(pf5, pf4, edges_faces_54, nograph);
     }
     else
     {
+        if (dbg)
+            dbg->record_edge_context(CLIP_SIDE_SCENE, pf5, pf4, false, edges_faces_54);
+
         do_initial_topology<false>(pf5, pf4, edges_faces_54, nograph);
     }
 
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_INITIAL_TOPOLOGY, pf4, pf5);
 
     if (accelerate_left)
         do_topology_groups<true>(pf4, pf5, rule, base_type, nograph);
@@ -1179,6 +1371,9 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
     else
         do_topology_groups<false>(pf5, pf4, rule, base_type, nograph);
 
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_TOPOLOGY_GROUPS, pf4, pf5);
 
     for (int f_i = 0; f_i < pf4.faces.size(); f_i++)
         pf4.faces[f_i].temp_b = FACE_GEOMETRY_UNCHANGED;
@@ -1208,6 +1403,9 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
     do_self_topology_loops(pf4, pf, nograph);
     do_self_topology_loops(pf5, pf2, nograph);
 
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_LOOPS, pf4, pf5);
+
     for (int f_i = 0; f_i < pf4.faces.size(); f_i++)
         for (int p_i = 0; p_i < pf4.faces[f_i].loops.size(); p_i++)
             pf4.faces[f_i].loops[p_i].flags = 0;
@@ -1229,14 +1427,14 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
 
     if (accelerate_left_vertices)
     {
-        make_result7<true, true>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+        make_result7<true, true>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
     }
     else
     {
         if (accelerate_left)
-            make_result7<true, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+            make_result7<true, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
         else
-            make_result7<false, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces);
+            make_result7<false, false>(pf4, pf5, pf, pf2, rule, true, base_type, result1, results, nograph, left_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_BRUSH);
     }
     /*
     if (accelerate_right_vertices)
@@ -1246,14 +1444,17 @@ void clip_poly_accelerated_single(polyfold& pf, polyfold& pf2, int rule, int bas
 
     if (accelerate_right_vertices)
     {
-        make_result7<true, true>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+        make_result7<true, true>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
     }
     else
     {
         if (accelerate_right)
-            make_result7<true, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+            make_result7<true, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
         else
-            make_result7<false, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces);
+            make_result7<false, false>(pf5, pf4, pf2, pf, rule, true, base_type, result2, results, nograph, right_timer, intersect_info.faces_faces, dbg, CLIP_SIDE_SCENE);
     }*/
+
+    if (dbg)
+        dbg->snapshot(CLIP_STAGE_RESULT, pf, pf2);
 }
 

@@ -106,6 +106,229 @@ int polyfold::classify_point_face(int f_i, core::vector3df v)
     else return TOP_UNDEF;
 }
 
+bool use_cone_classification = true;
+
+// Classifies the direction v0 -> v1 against the faces which meet at v0, for points where convex and
+// concave edges meet (or more than two faces share an edge).
+//
+// Close to v0 the faces form a cone, and only directions matter. Take the arc from the direction d to a
+// direction u which lies in one of the faces: the first face it crosses is the one that d looks at,
+// and the side of that face which d is on is the answer. Arcs which pass too close to the border of a face
+// are rejected, and the rest vote.
+int polyfold::classify_point_cone(core::vector3df v0, core::vector3df v1) const
+{
+    const f32 IN_PLANE = 0.0001f;   //dot product with a normal
+    const f32 BORDER = 0.1f;        //radians
+    const f32 SAME_CROSSING = 0.02f;
+    const int N_SAMPLES = 16;
+
+    struct cone_face
+    {
+        int f_i;
+        core::vector3df n;
+        std::vector<core::vector3df> edge_dirs;
+    };
+
+    struct crossing
+    {
+        f32 t;
+        f32 a;
+    };
+
+    core::vector3df d = v1 - v0;
+    d.normalize();
+
+    if (d.getLengthSQ() < 0.5f)
+        return TOP_UNDEF;
+
+    std::vector<cone_face> cone;
+    f32 shortest = 8.0f;
+
+    auto add_edge_at_v0 = [&](const poly_edge& e, std::vector<core::vector3df>& dirs) -> bool
+    {
+        if (e.topo_group == -1)
+            return false;
+
+        const core::vector3df ends[2] = { this->vertices[e.v0].V, this->vertices[e.v1].V };
+
+        if ((core::line3df(ends[0], ends[1]).getClosestPoint(v0) - v0).getLength() >= POINT_IS_COLINEAR_DIST)
+            return false;
+
+        for (const core::vector3df& end : ends)
+        {
+            core::vector3df r = end - v0;
+            f32 len = r.getLength();
+
+            if (len > POINT_IS_COLINEAR_DIST)
+            {
+                shortest = core::min_(shortest, len);
+                r /= len;
+                dirs.push_back(r);
+            }
+        }
+        return true;
+    };
+
+    for (int f_i = 0; f_i < (int)this->faces.size(); f_i++)
+    {
+        const poly_face& f = this->faces[f_i];
+
+        if (fabsf(core::plane3df(f.m_center, f.m_normal).getDistanceTo(v0)) > 2 * POINT_IS_COPLANAR_DIST)
+            continue;
+
+        cone_face cf;
+        cf.f_i = f_i;
+        cf.n = f.m_normal;
+        cf.n.normalize();
+
+        bool touches = false;
+
+        for (int e_i : f.edges)
+            if (add_edge_at_v0(this->edges[e_i], cf.edge_dirs))
+                touches = true;
+
+        if (touches || this->is_point_on_face(f_i, v0))
+            cone.push_back(cf);
+    }
+
+    //how far from v0 to look: less than the local edges, but more than the tolerances of is_point_on_face
+    const f32 radius = core::clamp(shortest * 0.25f, 0.25f, 2.0f);
+
+    //v is perpendicular to n
+    auto rotate = [](const core::vector3df& v, const core::vector3df& n, f32 angle) -> core::vector3df
+    {
+        return v * cosf(angle) + n.crossProduct(v) * sinf(angle);
+    };
+
+    //1 if the face extends in this direction, 0 if not, -1 if too close to call
+    auto direction_in_face = [&](const cone_face& cf, core::vector3df u) -> int
+    {
+        u -= cf.n * cf.n.dotProduct(u);
+        u.normalize();
+
+        bool in = this->is_point_on_face(cf.f_i, v0 + u * radius);
+
+        if (this->is_point_on_face(cf.f_i, v0 + rotate(u, cf.n, BORDER) * radius) != in ||
+            this->is_point_on_face(cf.f_i, v0 + rotate(u, cf.n, -BORDER) * radius) != in)
+            return -1;
+
+        return in ? 1 : 0;
+    };
+
+    f32 front = 0;
+    f32 behind = 0;
+
+    for (const cone_face& cf : cone)
+    {
+        //d is in the plane of this face, an arc to it says nothing
+        if (fabsf(cf.n.dotProduct(d)) < IN_PLANE)
+            continue;
+
+        std::vector<core::vector3df> targets;
+
+        core::vector3df axis = fabsf(cf.n.Y) < 0.9f ? core::vector3df(0, 1, 0) : core::vector3df(1, 0, 0);
+        axis = axis.crossProduct(cf.n);
+        axis.normalize();
+
+        for (int i = 0; i < N_SAMPLES; i++)
+            targets.push_back(rotate(axis, cf.n, (i + 0.37f) * 2.0f * core::PI / N_SAMPLES));
+
+        //narrow corners can fall between the samples
+        for (core::vector3df e : cf.edge_dirs)
+        {
+            e -= cf.n * cf.n.dotProduct(e);
+            e.normalize();
+            targets.push_back(rotate(e, cf.n, BORDER * 2));
+            targets.push_back(rotate(e, cf.n, -BORDER * 2));
+        }
+
+        for (const core::vector3df& u : targets)
+        {
+            //the arc is not well defined when they are opposite
+            if (d.dotProduct(u) < -0.95f || direction_in_face(cf, u) != 1)
+                continue;
+
+            //start with the face of u itself, at the end of the arc
+            crossing first;
+            first.t = 1.0f;
+            first.a = cf.n.dotProduct(d);
+
+            std::vector<crossing> crossings;
+            crossings.push_back(first);
+
+            bool ok = true;
+
+            for (const cone_face& cg : cone)
+            {
+                if (cg.f_i == cf.f_i)
+                    continue;
+
+                const f32 a = cg.n.dotProduct(d);
+                const f32 b = cg.n.dotProduct(u);
+
+                if (fabsf(a) < IN_PLANE)
+                {
+                    //only a problem if d lies in the face
+                    if (direction_in_face(cg, d) != 0)
+                        ok = false;
+                    continue;
+                }
+
+                core::vector3df c;
+                crossing cr;
+                cr.a = a;
+
+                if (fabsf(b) < IN_PLANE)
+                {
+                    c = u;
+                    cr.t = 1.0f;
+                }
+                else if (a * b < 0)
+                {
+                    c = d * fabsf(b) + u * fabsf(a);
+                    cr.t = fabsf(a) / (fabsf(a) + fabsf(b));
+                }
+                else
+                    continue;
+
+                int in = direction_in_face(cg, c);
+
+                if (in == -1)
+                {
+                    ok = false;
+                    break;
+                }
+
+                if (in == 1)
+                {
+                    crossings.push_back(cr);
+
+                    if (cr.t < first.t)
+                        first = cr;
+                }
+            }
+
+            //faces crossed at the same place have to agree
+            for (const crossing& cr : crossings)
+                if (cr.t - first.t < SAME_CROSSING && cr.a * first.a < 0)
+                    ok = false;
+
+            if (!ok)
+                continue;
+
+            if (first.a > 0)
+                front += first.a;
+            else
+                behind -= first.a;
+        }
+    }
+
+    if (front == 0 && behind == 0)
+        return TOP_UNDEF;
+
+    return front > behind ? TOP_FRONT : TOP_BEHIND;
+}
+
 int polyfold::classify_point(int face_i, core::vector3df v0, core::vector3df v1, LineHolder& graph)
 {
     int RES = TOP_UNDEF;
@@ -160,6 +383,15 @@ int polyfold::classify_point(int face_i, core::vector3df v0, core::vector3df v1,
         //COMPLEX POINT / EDGE
         graph.points.push_back(v0);
 
+        if (use_cone_classification)
+        {
+            RES = this->classify_point_cone(v0, v1);
+
+            if (RES != TOP_UNDEF)
+                return RES;
+        }
+
+        //the original method, with probes at fixed offsets. Now only used when the above has no answer
         std::vector<int> nfaces;
         std::vector<int> mfaces;
         std::vector<int> medges;

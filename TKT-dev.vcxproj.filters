@@ -216,6 +216,9 @@
     <ClCompile Include="initialization.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ClipDebugTool.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="SceneTool.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -519,6 +522,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="initialization.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ClipDebugTool.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="clip_debug.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="SceneTool.h">

@@ -299,6 +299,14 @@ protected:
     io::path rtt_name;
 };
 
+//Replaces the contents of a 3D panel, see TestPanel_3D::set_debug_view
+class panel_debug_view
+{
+public:
+    virtual ~panel_debug_view() {}
+    virtual void draw(video::IVideoDriver* driver) = 0;
+};
+
 enum
 {
     PANEL3D_VIEW_LOOPS,
@@ -326,6 +334,11 @@ public:
     }
 
     void SetDynamicLight(bool b);
+
+    //While set, the panel draws this instead of the scene, and left clicks don't select anything.
+    //Not owned. NULL returns to the view style. Static (there is one main 3D panel), so that tools can
+    //release it without caring whether the panel still exists
+    static void set_debug_view(panel_debug_view* view) { debug_view = view; }
 
     virtual void resize(core::dimension2d<u32> new_size) ;
 
@@ -360,6 +373,7 @@ private:
     core::plane3df plane_drag_plane;
 
     s32 view_style;
+    static panel_debug_view* debug_view;
 
     LineHolder graph;
     LineHolder graph2;

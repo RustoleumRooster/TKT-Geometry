@@ -536,8 +536,14 @@ void initialize_lightmap_block(GeometryStack* geo_node, int element_id, int surf
 		//the face tangents / bboxes that the UV mapping relies on. bFlipped stays as computed.
 		if (element->surfaces[surface_no].lightmap_info.bOverrideSize == true)
 		{
-			b.height = element->surfaces[surface_no].lightmap_info.height;
-			b.width = element->surfaces[surface_no].lightmap_info.width;
+			lightmap_info_struct& lm_info = element->surfaces[surface_no].lightmap_info;
+
+			//a block has to fit on a 256 x 256 page, or it can never be placed
+			lm_info.height = core::clamp(lm_info.height, 8u, 256u);
+			lm_info.width = core::clamp(lm_info.width, 8u, 256u);
+
+			b.height = lm_info.height;
+			b.width = lm_info.width;
 			b.bOverrideSize = true;
 		}
 		//Non-overridden sizes are written back to lightmap_info in calc_lightmap_uvs, after reduction
