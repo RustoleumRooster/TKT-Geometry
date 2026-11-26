@@ -126,7 +126,7 @@ void GeometryFactory::CreateSphere(EditSphereWindow* win)
 
     core::matrix4 M;
     M.setTranslation(g_scene->geoNode()->elements[0].brush.vertices[0].V);
-    g_scene->geoNode()->elements[0] = make_sphere(sphere.radius,sphere.nSides,sphere.nZenSides,sphere.simplify);
+    g_scene->geoNode()->elements[0] = make_sphere(sphere.radius,sphere.nSides,sphere.nZenSides,sphere.simplify,sphere.type.value == 1);
     g_scene->geoNode()->elements[0].type = GEO_RED;
     g_scene->geoNode()->elements[0].brush.translate(M);
 }
@@ -290,8 +290,8 @@ REFLECT_STRUCT_BEGIN(GeometryFactory::Sphere)
     REFLECT_STRUCT_MEMBER(nSides)
         REFLECT_STRUCT_MEMBER_ALIAS("# vertical sides")
     REFLECT_STRUCT_MEMBER(nZenSides)
-    REFLECT_STRUCT_MEMBER_ALIAS("# horizontal sides")
-        REFLECT_STRUCT_MEMBER(simplify)
+        REFLECT_STRUCT_MEMBER_ALIAS("# horizontal sides")
+    REFLECT_STRUCT_MEMBER(simplify)
 REFLECT_STRUCT_END()
 
 REFLECT_STRUCT_BEGIN(GeometryFactory::Plane)

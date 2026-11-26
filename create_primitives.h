@@ -224,7 +224,7 @@ public:
 geo_element make_poly_cube(int, int, int);
 geo_element make_poly_plane(int, int);
 geo_element make_cylinder(int height, int radius, int faces, int radius_type);
-geo_element make_sphere(int radius, int faces, int zen_faces, bool simplify);
+geo_element make_sphere(int radius, int faces, int zen_faces, bool simplify, bool dome = false);
 geo_element make_cone(int height, int radius, int faces);
 geo_element make_terrain_grid(int height, int gridSize, int nX, int nY);
 geo_element make_staircase(int step_height, int step_length, int width, int nSteps);

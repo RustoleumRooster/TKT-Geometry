@@ -1213,7 +1213,7 @@ core::vector3df get_sphere_point(int radius, int faces, int zen_faces, int zen_j
 
 
 
-geo_element make_sphere(int radius, int rad_faces, int zen_faces, bool simplify)
+geo_element make_sphere(int radius, int rad_faces, int zen_faces, bool simplify, bool dome)
 {
 
     geo_element geo;
@@ -1489,7 +1489,7 @@ geo_element make_sphere(int radius, int rad_faces, int zen_faces, bool simplify)
     do_primitive_calculations(pf);
 
     surface_group sg;
-    sg.type = SURFACE_GROUP_SPHERE;
+    sg.type = dome ? SURFACE_GROUP_DOME : SURFACE_GROUP_SPHERE;
     sg.point = vector3df(0, 0, 0);// get_center(pf);
     sg.vec = core::vector3df(0,1,0);
     sg.vec1 = core::vector3df(1,0,0);
@@ -1551,6 +1551,18 @@ geo_element make_sphere(int radius, int rad_faces, int zen_faces, bool simplify)
         {
             face_ptrs[j]->column = j;
         }
+    }
+
+    pf.control_vertices.push_back(poly_vert(0, 0, 0));
+
+    // the whole sphere is one lightmap / material surface
+    geo.surfaces.resize(1);
+    geo.surfaces[0].surface_type = sg.type;
+
+    for (int i = 0; i < pf.faces.size(); i++)
+    {
+        geo.surfaces[0].my_faces.push_back(i);
+        pf.faces[i].surface_no = 0;
     }
 
     return geo;
