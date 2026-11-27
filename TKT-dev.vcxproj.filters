@@ -219,6 +219,9 @@
     <ClCompile Include="ClipDebugTool.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CloudDebugTool.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="SceneTool.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -525,6 +528,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ClipDebugTool.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CloudDebugTool.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="clip_debug.h">

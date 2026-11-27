@@ -1,0 +1,212 @@
+
+// Raymarched cloud layer.
+//
+// The sky surface is only used to get a view ray: the clouds live in a spherical shell
+// (a "planet" of radius PLANET_R) whose base passes through the sky plane directly above
+// the camera. The 2D noise is extruded into the shell as a heightfield: cloud fills each
+// column from the base up to a height set by the noise, giving flat bases and lumpy tops.
+//
+// For every eye-ray sample, a short march toward the sun gives the optical depth that
+// lights it (self-shadowing). The eye-ray optical depth only sets opacity.
+//
+// All loops have fixed trip counts and no texture reads sit inside branches, so the
+// implicit derivatives used for mip selection stay defined.
+
+uniform sampler2D myTexture;
+uniform sampler2D myTexture2;
+uniform sampler2D myTexture3;
+uniform vec3 mCamPos;
+
+uniform float Time;
+
+varying vec3 vertex;
+
+//------------------------------------------------------------------
+// Tuning
+//------------------------------------------------------------------
+
+const float SCALE        = 75.0;            // noise tile size, world units
+const float THICKNESS    = 20.0;            // cloud layer thickness, world units
+const float PLANET_R     = 200.0 * 75.0;    // smaller = clouds curve down to the horizon sooner
+const float COVERAGE     = 0.15;            // raw noise below this is clear sky
+const float DENSITY      = 3.0;             // how quickly density rises below a column's top
+const float SIGMA        = 8.0 / 10.0;      // extinction per world unit at density 1
+
+const int   VIEW_STEPS   = 64;
+const float MAX_PATH     = 8.0 * 15.0;      // longest stretch of the layer marched per pixel
+const int   SUN_STEPS    = 6;
+const float SUN_PATH     = 1.5 * 10.0;      // distance marched toward the sun
+
+const vec3  SUN_VEC_RAW  = vec3(1.0, 1.0, 1.0);
+const vec3  SUN_COL      = vec3(1.0, 0.96, 0.88);
+const vec3  EXT_RGB      = vec3(1.0, 1.12, 1.3);   // blue dies faster in deep cloud: the warm tint
+const vec3  AMBIENT_LO   = vec3(0.24, 0.28, 0.36); // sky light reaching cloud bases
+const vec3  AMBIENT_HI   = vec3(0.40, 0.47, 0.58); // sky light reaching cloud tops
+const float EXPOSURE     = 2.0;             // cloud tone curve: 1 - exp(-L * EXPOSURE)
+
+// 0 = final image
+// 1 = sun transmittance exp(-tau_sun) at the visible cloud (white = fully sunlit, black = shadowed)
+// 2 = cloud radiance before tone mapping, divided by 4 (white = 4.0); red where above 1.0
+// 3 = cloud opacity
+const int   DEBUG_VIEW   = 0;
+
+const float G_FORWARD    = 0.6;             // Henyey-Greenstein forward lobe
+const float G_BACK       = -0.2;            // weak back lobe
+const float BACK_WEIGHT  = 0.3;
+const float POWDER       = 0.6;             // darkening of thin edges facing away from the sun
+
+const vec3  SKY_COL      = vec3(0.529, 0.808, 0.922);   // zenith, #87CEEB
+const vec3  HORIZON_COL  = vec3(0.80, 0.87, 0.93);
+const float HAZE_DIST    = 3000.0;          // aerial perspective falloff, world units
+
+//------------------------------------------------------------------
+
+float linearstep(float a, float b, float z)
+{
+	return clamp((z - a) / (b - a), 0.0, 1.0);
+}
+
+// 1 = isotropic
+float hg(float c, float g)
+{
+	float g2 = g * g;
+	return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5);
+}
+
+float phase(float c, float scale)
+{
+	return mix(hg(c, G_FORWARD * scale), hg(c, G_BACK * scale), BACK_WEIGHT);
+}
+
+// Column height of the cloud at this xz, 0..1 of the layer
+float coverage(vec2 p, float time)
+{
+	float n1 = texture2D(myTexture,  vec2(p.x - time * 1.0, p.y) / SCALE).r;
+	float n2 = texture2D(myTexture2, vec2(p.x + time * 1.5, p.y) / SCALE).r;
+	float n3 = texture2D(myTexture3, vec2(p.x, p.y + time * 6.0) / SCALE).r;
+
+	return linearstep(COVERAGE, 1.0, n1 * 0.25 + n2 * 0.5 + n3 * 0.25);
+}
+
+// h = height fraction within the layer (0 base, 1 top)
+float density_at(vec3 p, vec3 C, float time, out float h)
+{
+	h = (length(p - C) - PLANET_R) / THICKNESS;
+
+	float cov = coverage(p.xz, time);
+	float d = clamp((cov - h) * DENSITY, 0.0, 1.0);
+
+	return d * linearstep(0.0, 0.06, h);   // round off the base, zero below it
+}
+
+// Far intersection with a sphere the origin is inside of; -1 if outside and missed
+float sphere_far(vec3 ro, vec3 rd, vec3 C, float r)
+{
+	vec3 oc = ro - C;
+	float b = dot(oc, rd);
+	float c = dot(oc, oc) - r * r;
+	float disc = b * b - c;
+	return disc < 0.0 ? -1.0 : -b + sqrt(disc);
+}
+
+void main (void)
+{
+	vec3 ro = mCamPos;
+	vec3 rd = normalize(vertex - mCamPos);
+	vec3 SUN_VEC = normalize(SUN_VEC_RAW);
+	float time = 3912.0 + Time * 0.4;
+
+	// Base of the shell passes through the sky plane above the camera.
+	// (For a dome, replace vertex.y with a constant cloud base height.)
+	float base_y = vertex.y;
+	vec3 C = vec3(ro.x, base_y - PLANET_R, ro.z);
+
+	// Assumes the camera is below the cloud base
+	float t_enter = max(sphere_far(ro, rd, C, PLANET_R), 0.0);
+	float t_exit  = sphere_far(ro, rd, C, PLANET_R + THICKNESS);
+	t_exit = min(t_exit, t_enter + MAX_PATH);
+
+	float path = max(t_exit - t_enter, 0.0);
+	float dt = path / float(VIEW_STEPS);
+
+	float cos_sun = dot(rd, SUN_VEC);
+	float sdt = SUN_PATH / float(SUN_STEPS);
+
+	float T = 1.0;          // transmittance along the eye ray
+	vec3  L = vec3(0.0);    // in-scattered light
+	float dist_w = 0.0;     // opacity-weighted distance, for haze
+	float sunT_w = 0.0;     // opacity-weighted sun transmittance, for DEBUG_VIEW 1
+
+	for (int i = 0; i < VIEW_STEPS; i++)
+	{
+		float t = t_enter + (float(i) + 0.5) * dt;
+		vec3 p = ro + rd * t;
+
+		float h;
+		float d = density_at(p, C, time, h);
+
+		// Optical depth toward the sun
+		float ds = 0.0;
+		for (int j = 0; j < SUN_STEPS; j++)
+		{
+			float hj;
+			ds += density_at(p + SUN_VEC * ((float(j) + 0.5) * sdt), C, time, hj);
+		}
+		float tau_sun = SIGMA * ds * sdt;
+
+		// Multiple scattering approximation (Wrenninge): each octave lets more light
+		// through and has a softer phase lobe
+		vec3 sun = vec3(0.0);
+		float a = 1.0;
+		for (int k = 0; k < 3; k++)
+		{
+			sun += a * exp(-tau_sun * a * EXT_RGB) * phase(cos_sun, a);
+			a *= 0.5;
+		}
+		sun /= 1.75;    // octave weights sum to 1 + 0.5 + 0.25
+
+		// Powder: thin edges are dark when viewed away from the sun
+		float powder = 1.0 - exp(-2.0 * SIGMA * THICKNESS * 0.25 * d);
+		sun *= mix(1.0, powder, POWDER * (0.5 - 0.5 * cos_sun));
+
+		vec3 S = SUN_COL * sun + mix(AMBIENT_LO, AMBIENT_HI, clamp(h, 0.0, 1.0));
+
+		float step_T = exp(-SIGMA * d * dt);
+		float absorbed = T * (1.0 - step_T);
+
+		L += S * absorbed;      // energy-conserving integration over the step
+		dist_w += t * absorbed;
+		sunT_w += exp(-tau_sun) * absorbed;
+		T *= step_T;
+	}
+
+	// Sky behind the clouds
+	float up = max(rd.y, 0.0);
+	vec3 sky = mix(HORIZON_COL, SKY_COL, sqrt(up));
+	sky += SUN_COL * pow(max(cos_sun, 0.0), 400.0);
+
+	float opacity = 1.0 - T;
+	float inv_op = 1.0 / max(opacity, 1e-4);
+
+	// L is premultiplied by opacity: tone map the cloud's own color, then premultiply again,
+	// so bright cloud rolls off toward white instead of clipping
+	vec3 cloud_col = L * inv_op;
+	vec3 cloud_tm = 1.0 - exp(-cloud_col * EXPOSURE);
+
+	// Aerial perspective: distant cloud fades into the horizon haze
+	float dist = dist_w * inv_op;
+	float haze = 1.0 - exp(-dist / HAZE_DIST);
+	vec3 cloud = mix(cloud_tm, HORIZON_COL, haze) * opacity;
+
+	vec3 result = cloud + sky * T;
+
+	if (DEBUG_VIEW == 1)
+		result = mix(vec3(0.0, 0.0, 0.3), vec3(sunT_w * inv_op), opacity);
+	else if (DEBUG_VIEW == 2)
+		result = any(greaterThan(cloud_col, vec3(1.0))) ? vec3(1.0, 0.0, 0.0) * (cloud_col.r * 0.25) + vec3(0.0, 0.0, 0.3) * T
+		                                               : cloud_col * 0.25;
+	else if (DEBUG_VIEW == 3)
+		result = vec3(opacity);
+
+	gl_FragColor = vec4(clamp(result, 0.0, 1.0), 1.0);
+}

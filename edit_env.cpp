@@ -27,6 +27,7 @@
 #include "SceneTool.h"
 #include "LightSystemTool.h"
 #include "ClipDebugTool.h"
+#include "CloudDebugTool.h"
 
 #include <sstream>
 
@@ -353,6 +354,11 @@ void OnMenuItemSelected(IGUIContextMenu* menu)
     case GUI_ID_MENU_VIEW_CLIP_DEBUG:
     {
         Clip_Debug_Tool::show();
+        break;
+    }
+    case GUI_ID_MENU_VIEW_CLOUD_DEBUG:
+    {
+        Cloud_Debug_Tool::show();
         break;
     }
     case GUI_ID_MENU_VIEW_GEOSETTINGS:
@@ -838,6 +844,7 @@ void GUI_layout::menu_layout()
     submenu->addItem(L"Scene Instances", GUI_ID_MENU_VIEW_SCENE_INSTANCES, true, false, false, false);
     submenu->addItem(L"Light System", GUI_ID_MENU_VIEW_LIGHT_SYSTEM, true, false, false, false);
     submenu->addItem(L"Clip Debug", GUI_ID_MENU_VIEW_CLIP_DEBUG, true, false, false, false);
+    submenu->addItem(L"Cloud Debug", GUI_ID_MENU_VIEW_CLOUD_DEBUG, true, false, false, false);
 
     menu->addItem(L"Brushes", -1, true, true);
     submenu = menu->getSubMenu(4);

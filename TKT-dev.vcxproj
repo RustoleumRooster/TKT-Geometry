@@ -213,6 +213,7 @@
     <ClCompile Include="Refl_Primitives.cpp" />
     <ClCompile Include="RenderTargetsTool.cpp" />
     <ClCompile Include="ClipDebugTool.cpp" />
+    <ClCompile Include="CloudDebugTool.cpp" />
     <ClCompile Include="SceneTool.cpp" />
     <ClCompile Include="scrollbar2.cpp" />
     <ClCompile Include="NodeClassesTool.cpp" />
@@ -288,6 +289,7 @@
     <ClInclude Include="reflect_custom_types.h" />
     <ClInclude Include="RenderTargetsTool.h" />
     <ClInclude Include="ClipDebugTool.h" />
+    <ClInclude Include="CloudDebugTool.h" />
     <ClInclude Include="clip_debug.h" />
     <ClInclude Include="SceneTool.h" />
     <ClInclude Include="scrollbar2.h" />

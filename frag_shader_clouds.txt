@@ -31,7 +31,7 @@ float cloud_density(vec2 p, float time)
 	float n2 = texture2D(myTexture2, vec2(p.x + time * 1.5, p.y) / SCALE).r;
 	float n3 = texture2D(myTexture3, vec2(p.x, p.y + time * 6.0) / SCALE).r;
 
-	return linearstep(0.10, 1.0, n1 * 0.5 + n2 * 0.25 + n3 * 0.125);
+	return linearstep(0.10, 1.0, n1 * 0.25 + n2 * 0.5 + n3 * 0.25);
 }
 
 void main (void)
@@ -80,7 +80,8 @@ void main (void)
 //	density = cloud_density(R.xz + SUN_VEC.xz * t, time);
 
 	// Thicker clouds give a tighter forward-scattering lobe around the sun
-	float transmittance = exp2( ((1.0-density) * 4.0) - 4.0 ); //some factor
+	//float transmittance = exp2( ((1.0-density) * 4.0) - 4.0 ); //some factor
+	float transmittance = exp2( -density * 4.0 ); //some factor
 	float transmittance1 = exp2( -density1 * 4.0 ); //some factor
 
 	float exponent = 16.0 * transmittance1;
@@ -88,14 +89,18 @@ void main (void)
 	float intensity = clamp(( 1.0-((0.3-density)*(0.3-density)) ),0.0,1.0) * (exponent + 1.0) / 2.0; //cheap normalization
 
 	//float forward_scattering = pow(dot(SUN_VEC, ray),exponent) * intensity;
-	vec4 forward_scattering = vec4(vec3(pow(max(0.0,dot(SUN_VEC, ray)), 3)), 1.0) * 6 * transmittance;
+	//vec4 forward_scattering = vec4(vec3(pow(max(0.0,dot(SUN_VEC, ray)), 3)), 1.0) * 6 * transmittance1;
+
+	float forward_scattering = pow(max(0.0,dot(SUN_VEC, ray)),2) * transmittance1;
 
 	//vec4 color = vec4(1.0, 1.0, 1.0, 1.0) * forward_scattering; 
-	vec4 color = vec4(0.7) + clamp (forward_scattering,0.0,0.5);
+	vec4 color = vec4(0.7) + vec4(1.0) * forward_scattering;
 
-	float alpha = clamp( 1.0 - transmittance, 0.0, 1.0);
+	float alpha = clamp( 1.0 - transmittance1*2, 0.0, 1.0);
+	alpha += alpha * forward_scattering * 8 ;
+	//alpha = clamp(alpha,0.0,1.0);
 	gl_FragColor = mix(SKY_COL, color, alpha);
-	gl_FragColor = vec4(forward_scattering);
+	//gl_FragColor = vec4(color);
 	//gl_FragColor = vec4(1.0-transmittance);
 	//gl_FragColor = vec4(vec3(pow(dot(SUN_VEC, ray), 8.0)), 1.0);
 

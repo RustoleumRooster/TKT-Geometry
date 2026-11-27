@@ -18,6 +18,7 @@
 #include "SceneTool.h"
 #include "LightSystemTool.h"
 #include "ClipDebugTool.h"
+#include "CloudDebugTool.h"
 
 extern IrrlichtDevice* device;
 extern GUI_layout* gui_layout;
@@ -139,6 +140,10 @@ void initialize_tools(geometry_scene* scene, gui::IGUIEnvironment* gui, multi_to
     Clip_Debug_Base* clip_debug_base = new Clip_Debug_Base(L"Clip Debug", GUI_ID_CLIP_DEBUG_BASE, gui, tool_panel);
     clip_debug_base->set_scene(scene);
     Clip_Debug_Tool::initialize(clip_debug_base, tool_panel);
+
+    Cloud_Debug_Base* cloud_debug_base = new Cloud_Debug_Base(L"Cloud Debug", GUI_ID_CLOUD_DEBUG_BASE, gui, tool_panel);
+    cloud_debug_base->set_scene(scene);
+    Cloud_Debug_Tool::initialize(cloud_debug_base, tool_panel);
 }
 
 void initialize_set_scene(geometry_scene* scene)
@@ -155,6 +160,7 @@ void initialize_set_scene(geometry_scene* scene)
     Material_Buffers_Tool::get_base2()->set_scene(scene);
     Light_System_Tool::get_base()->set_scene(scene);
     Clip_Debug_Tool::get_base()->set_scene(scene);
+    Cloud_Debug_Tool::get_base()->set_scene(scene);
 
     Node_Classes_Tool::get_base()->set_scene(scene);
     Node_Instances_Tool::get_base()->set_scene(scene);
@@ -187,6 +193,9 @@ void initialize_materials(geometry_scene* scene)
     s32 materialType_water_surface_anim = 0;
     s32 materialType_passthru = 0;
     s32 materialType_clouds = 0;
+    s32 materialType_clouds_1 = 0;
+    s32 materialType_clouds_2 = 0;
+    s32 materialType_clouds_3 = 0;
     s32 materialType_animated_lightmap = 0;
     s32 materialType_animated_light_only = 0;
 
@@ -279,6 +288,21 @@ void initialize_materials(geometry_scene* scene)
         materialType_clouds = gpu->addHighLevelShaderMaterialFromFiles(
             "vert_shader_default.txt", "vertexMain", video::EVST_VS_1_1,
             "frag_shader_clouds.txt", "pixelMain", video::EPST_PS_1_1,
+            mc10, video::EMT_SOLID, 0);
+
+        materialType_clouds_1 = gpu->addHighLevelShaderMaterialFromFiles(
+            "vert_shader_default.txt", "vertexMain", video::EVST_VS_1_1,
+            "frag_shader_clouds_1.txt", "pixelMain", video::EPST_PS_1_1,
+            mc10, video::EMT_SOLID, 0);
+
+        materialType_clouds_2 = gpu->addHighLevelShaderMaterialFromFiles(
+            "vert_shader_default.txt", "vertexMain", video::EVST_VS_1_1,
+            "frag_shader_clouds_2.txt", "pixelMain", video::EPST_PS_1_1,
+            mc10, video::EMT_SOLID, 0);
+
+        materialType_clouds_3 = gpu->addHighLevelShaderMaterialFromFiles(
+            "vert_shader_default.txt", "vertexMain", video::EVST_VS_1_1,
+            "frag_shader_clouds_3.txt", "pixelMain", video::EPST_PS_1_1,
             mc10, video::EMT_SOLID, 0);
 
         materialType_animated_lightmap = gpu->addHighLevelShaderMaterialFromFiles(
@@ -381,6 +405,12 @@ void initialize_materials(geometry_scene* scene)
     material_groups_base->Material_Clouds_Type = (video::E_MATERIAL_TYPE)materialType_clouds;
     material_groups_base->Material_AnimatedLightmap_Type = (video::E_MATERIAL_TYPE)materialType_animated_lightmap;
     material_groups_base->Material_AnimatedLightOnly_Type = (video::E_MATERIAL_TYPE)materialType_animated_light_only;
+
+    Cloud_Debug_Base* cloud_debug_base = Cloud_Debug_Tool::get_base();
+    cloud_debug_base->add_view(L"Clouds", materialType_clouds);
+    cloud_debug_base->add_view(L"Debug 1", materialType_clouds_1);
+    cloud_debug_base->add_view(L"Debug 2", materialType_clouds_2);
+    cloud_debug_base->add_view(L"Raymarch", materialType_clouds_3);
 
    
 
