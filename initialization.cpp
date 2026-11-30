@@ -26,6 +26,10 @@ extern GUI_layout* gui_layout;
 video::ITexture* CloudsShaderCallBack::texture0 = NULL;
 video::ITexture* CloudsShaderCallBack::texture1 = NULL;
 video::ITexture* CloudsShaderCallBack::texture2 = NULL;
+video::ITexture* CloudsShaderCallBack::sky_color = NULL;
+video::ITexture* CloudsShaderCallBack::sky_color_a = NULL;
+video::ITexture* CloudsShaderCallBack::sky_glow = NULL;
+video::ITexture* CloudsShaderCallBack::sky_glow_a = NULL;
 
 void CloudsShaderCallBack::initialize()
 {
@@ -34,6 +38,18 @@ void CloudsShaderCallBack::initialize()
     texture0 = driver->getTexture("../media/new_pnoise.bmp");
     texture1 = driver->getTexture("../media/new_pnoise2.bmp");
     texture2 = driver->getTexture("../media/new_pnoise3.bmp");
+
+    //no mipmaps: the sky shader's asin/acos lookups have steep derivatives near the zenith
+    //and the sun, which would drop to tiny mips. The tables are smooth, so bilinear is enough.
+    bool mipmaps = driver->getTextureCreationFlag(video::ETCF_CREATE_MIP_MAPS);
+    driver->setTextureCreationFlag(video::ETCF_CREATE_MIP_MAPS, false);
+
+    sky_color = driver->getTexture("sky_color.bmp");
+    sky_color_a = driver->getTexture("sky_color_a.bmp");
+    sky_glow = driver->getTexture("sky_glow.bmp");
+    sky_glow_a = driver->getTexture("sky_glow_a.bmp");
+
+    driver->setTextureCreationFlag(video::ETCF_CREATE_MIP_MAPS, mipmaps);
 }
 
 video::ITexture* AnimatedLightmapShaderCallback::texture0 = NULL;
@@ -196,6 +212,7 @@ void initialize_materials(geometry_scene* scene)
     s32 materialType_clouds_1 = 0;
     s32 materialType_clouds_2 = 0;
     s32 materialType_clouds_3 = 0;
+    s32 materialType_sky = 0;
     s32 materialType_animated_lightmap = 0;
     s32 materialType_animated_light_only = 0;
 
@@ -305,6 +322,11 @@ void initialize_materials(geometry_scene* scene)
             "frag_shader_clouds_3.txt", "pixelMain", video::EPST_PS_1_1,
             mc10, video::EMT_SOLID, 0);
 
+        materialType_sky = gpu->addHighLevelShaderMaterialFromFiles(
+            "vert_shader_default.txt", "vertexMain", video::EVST_VS_1_1,
+            "frag_shader_sky.txt", "pixelMain", video::EPST_PS_1_1,
+            mc10, video::EMT_SOLID, 0);
+
         materialType_animated_lightmap = gpu->addHighLevelShaderMaterialFromFiles(
             "vert_shader_anim_lightmap.txt", "vertexMain", video::EVST_VS_1_1,
             "frag_shader_anim_lightmap.txt", "pixelMain", video::EPST_PS_1_1,
@@ -411,6 +433,7 @@ void initialize_materials(geometry_scene* scene)
     cloud_debug_base->add_view(L"Debug 1", materialType_clouds_1);
     cloud_debug_base->add_view(L"Debug 2", materialType_clouds_2);
     cloud_debug_base->add_view(L"Raymarch", materialType_clouds_3);
+    cloud_debug_base->add_view(L"Sky Tables", materialType_sky);
 
    
 

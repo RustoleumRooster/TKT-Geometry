@@ -438,6 +438,12 @@ public:
 	static video::ITexture* texture0;
 	static video::ITexture* texture1;
 	static video::ITexture* texture2;
+
+	//sky lookup tables for frag_shader_sky.txt, texture layers 3-6
+	static video::ITexture* sky_color;
+	static video::ITexture* sky_color_a;
+	static video::ITexture* sky_glow;
+	static video::ITexture* sky_glow_a;
 };
 
 

@@ -1,0 +1,104 @@
+
+// Texture-driven sky dome.
+//
+// Time of day comes from the sun's elevation angle. Each table's x axis is half a day, linear
+// in time: left edge = midnight (sun at the nadir), center = dawn/dusk (sun on the horizon),
+// right edge = noon (sun overhead). The morning reads it left to right and the afternoon reads
+// it back right to left. The azimuth only moves the glow.
+//
+//   skyColor      (x = time, y = elevation of the view ray: 0 horizon .. 1 zenith)  sky color
+//   skyColorAlpha (same axes)  how much of the sky color covers the night background
+//   skyGlow       (x = time)   color of the glow around the sun
+//   skyGlowAlpha  (x = time, y = 1 - angle from the sun center / GLOW_ANGLE)  glow strength
+//
+// The ray only needs a direction, so this works on a dome or on the flat sky plane.
+
+uniform sampler2D skyColor;
+uniform sampler2D skyColorAlpha;
+uniform sampler2D skyGlow;
+uniform sampler2D skyGlowAlpha;
+
+uniform vec3 mCamPos;
+uniform vec3 SunDir;        // unit vector toward the sun
+
+varying vec3 vertex;
+
+//------------------------------------------------------------------
+// Tuning
+//------------------------------------------------------------------
+
+const float PI           = 3.14159265;
+
+const float TIME_SCALE   = 1.0;     // tx = 0.5 + TIME_SCALE * elevation / PI (raise to make twilight shorter)
+const float GLOW_ANGLE   = PI;      // angle from the sun mapped across the full height of skyGlowAlpha
+const bool  FLIP_ELEVATION = false; // true if skyColor's horizon row is at the bottom of the image
+
+const vec3  NIGHT_COL    = vec3(0.0, 0.0, 0.01);   // shows through where skyColorAlpha is 0
+
+const bool  STARS        = true;
+const float STAR_GRID    = 300.0;   // cells per unit of direction; more = smaller, denser stars
+const float STAR_CHANCE  = 0.04;    // fraction of cells with a star
+const float STAR_SIZE    = 0.18;    // radius within a cell (0..0.5)
+
+const float SUN_DISC     = 0.9995;  // cos of the disc radius; 1.0 disables it
+
+//------------------------------------------------------------------
+
+float hash13(vec3 p)
+{
+	p = fract(p * 0.1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float stars(vec3 rd)
+{
+	vec3 g = rd * STAR_GRID;
+	vec3 cell = floor(g);
+	float h = hash13(cell);
+	float r = length(fract(g) - 0.5);
+	float on = step(1.0 - STAR_CHANCE, h);
+	float bright = fract(h * 113.7);
+	return on * bright * (1.0 - smoothstep(STAR_SIZE * 0.5, STAR_SIZE, r));
+}
+
+void main (void)
+{
+	vec3 rd = normalize(vertex - mCamPos);
+	vec3 sun = normalize(SunDir);
+
+	// Half-texel inset keeps bilinear filtering off the far edges
+	// Sun elevation angle is linear in time for a sun on a great circle through the zenith:
+	// -PI/2 (midnight) -> 0, 0 (horizon) -> 0.5, PI/2 (noon) -> 1
+	float sun_elev = asin(clamp(sun.y, -1.0, 1.0));
+	float tx = clamp(0.5 + TIME_SCALE * sun_elev / PI, 1.0 / 1024.0, 1.0 - 1.0 / 1024.0);
+
+	// Elevation of the view ray, 0 at the horizon, 1 at the zenith (below the horizon = horizon)
+	float elev = asin(clamp(rd.y, 0.0, 1.0)) / (0.5 * PI);
+	float ty = FLIP_ELEVATION ? 1.0 - elev : elev;
+
+	vec3  sky_rgb = texture2D(skyColor,      vec2(tx, ty)).rgb;
+	float sky_a   = texture2D(skyColorAlpha, vec2(tx, ty)).r;
+
+	vec3 night = NIGHT_COL;
+	if (STARS)
+		night += vec3(stars(rd)) * step(0.0, rd.y);
+
+	vec3 result = mix(night, sky_rgb, sky_a);
+
+	// Glow around the sun: the bottom row of skyGlowAlpha is the sun center
+	float cos_sun = clamp(dot(rd, sun), -1.0, 1.0);
+	float dist = acos(cos_sun) / GLOW_ANGLE;
+	float gy = clamp(1.0 - dist, 0.0, 1.0);
+
+	vec3  glow_rgb = texture2D(skyGlow,      vec2(tx, 0.5)).rgb;
+	float glow_a   = texture2D(skyGlowAlpha, vec2(tx, gy)).r;
+
+	result = mix(result, glow_rgb, glow_a);
+
+	// Sun disc, in the glow color (black at night, so it disappears below the horizon)
+	float disc = smoothstep(SUN_DISC, mix(SUN_DISC, 1.0, 0.3), cos_sun);
+	result = mix(result, glow_rgb, disc);
+
+	gl_FragColor = vec4(clamp(result, 0.0, 1.0), 1.0);
+}

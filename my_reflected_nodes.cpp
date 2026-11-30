@@ -839,6 +839,35 @@ void CloudsShaderCallBack::OnSetConstants(video::IMaterialRendererServices* serv
     TextureLayerID = 2;
     services->setPixelShaderConstant("myTexture3", &TextureLayerID, 1);
 
+    TextureLayerID = 3;
+    services->setPixelShaderConstant("skyColor", &TextureLayerID, 1);
+
+    TextureLayerID = 4;
+    services->setPixelShaderConstant("skyColorAlpha", &TextureLayerID, 1);
+
+    TextureLayerID = 5;
+    services->setPixelShaderConstant("skyGlow", &TextureLayerID, 1);
+
+    TextureLayerID = 6;
+    services->setPixelShaderConstant("skyGlowAlpha", &TextureLayerID, 1);
+
+    //Direction toward the sun: from the scene's Sunlight node if it has one, so the sky
+    //matches the lightmapper's sun
+    core::vector3df sun_dir(1.0f, 1.0f, 1.0f);
+    if (geometry_scene* g_scene = gs_coordinator->current_scene())
+    {
+        const core::list<scene::ISceneNode*>& nodes = g_scene->EditorNodes()->getChildren();
+        for (core::list<scene::ISceneNode*>::ConstIterator it = nodes.begin(); it != nodes.end(); ++it)
+        {
+            if (Reflected_SunlightNode* sun_node = dynamic_cast<Reflected_SunlightNode*>(*it))
+            {
+                sun_dir = sun_node->get_sun_direction();
+                break;
+            }
+        }
+    }
+    sun_dir.normalize();
+    services->setPixelShaderConstant("SunDir", reinterpret_cast<f32*>(&sun_dir), 3);
 }
 
 Reflected_MeshBuffer_Clouds_SceneNode::Reflected_MeshBuffer_Clouds_SceneNode(USceneNode* parent, geometry_scene* geo_scene, irr::scene::ISceneManager* smgr, int id, const core::vector3df& pos)
@@ -875,6 +904,17 @@ void Reflected_MeshBuffer_Clouds_SceneNode::onSceneInit()
             buffer->getMaterial().setTexture(0, CloudsShaderCallBack::texture0);
             buffer->getMaterial().setTexture(1, CloudsShaderCallBack::texture1);
             buffer->getMaterial().setTexture(2, CloudsShaderCallBack::texture2);
+
+            buffer->getMaterial().setTexture(3, CloudsShaderCallBack::sky_color);
+            buffer->getMaterial().setTexture(4, CloudsShaderCallBack::sky_color_a);
+            buffer->getMaterial().setTexture(5, CloudsShaderCallBack::sky_glow);
+            buffer->getMaterial().setTexture(6, CloudsShaderCallBack::sky_glow_a);
+
+            for (int i = 3; i <= 6; i++)
+            {
+                buffer->getMaterial().TextureLayer[i].TextureWrapU = video::ETC_CLAMP_TO_EDGE;
+                buffer->getMaterial().TextureLayer[i].TextureWrapV = video::ETC_CLAMP_TO_EDGE;
+            }
 
             Material_Groups_Base* material_groups_base = Material_Groups_Tool::get_base();
 
