@@ -12,6 +12,7 @@
 #include "vkBouncedLightModule.h"
 #include <vulkan/vulkan.h>
 #include <cstdio>
+#include <algorithm>
 
 using namespace irr;
 using namespace core;
@@ -271,8 +272,241 @@ void geometry_scene::free_lightmap_workflow()
 	lightmap_workflow = NULL;
 }
 
+//================================================================
+// Editing connections
+//
+
+//calls f(input_type*) / g(output_type*) for each port of mod
+template <typename IN_F, typename OUT_F>
+static void for_each_port(Vulkan_Module* mod, IN_F f, OUT_F g)
+{
+	reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
+	for (reflect::Member& m : tD->members)
+	{
+		if (reflect::is_input_member(m))
+			f((reflect::input_type*)m.get(mod));
+		else if (reflect::is_output_member(m))
+			g((reflect::output_type*)m.get(mod));
+	}
+}
+
+bool Vulkan_Workflow::is_transition_module(Vulkan_Module* mod)
+{
+	if (!mod)
+		return false;
+	reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
+	return (tD->flags & REFLECT_VKMOD_FLAG_TRANSITION_MODULE) != 0;
+}
+
+bool Vulkan_Workflow::contains(Vulkan_Module* mod) const
+{
+	if (!mod)
+		return false;
+	for (const VkMod_Reference& ref : items)
+		if (ref.X == mod)
+			return true;
+	return false;
+}
+
+//true if to is from, or is downstream of it
+static bool reaches(Vulkan_Module* from, Vulkan_Module* to)
+{
+	std::vector<Vulkan_Module*> stack{ from };
+	std::vector<Vulkan_Module*> visited;
+
+	while (!stack.empty())
+	{
+		Vulkan_Module* mod = stack.back();
+		stack.pop_back();
+
+		if (mod == to)
+			return true;
+		if (std::find(visited.begin(), visited.end(), mod) != visited.end())
+			continue;
+		visited.push_back(mod);
+
+		for_each_port(mod,
+			[](reflect::input_type*) {},
+			[&](reflect::output_type* out) {
+				for (reflect::input_type* in : out->dest_inputs)
+					if (in->owner)
+						stack.push_back(in->owner);
+			});
+	}
+	return false;
+}
+
+//the transition module type that turns out's resource into in's, or NULL
+static Vulkan_Module* make_transition_module(reflect::output_type* out, reflect::input_type* in)
+{
+	const reflect::TypeDescriptor_Struct* from = out->resource_type();
+	const reflect::TypeDescriptor_Struct* to = in->resource_type();
+
+	if (from == &vkMultiImageResource::Reflection && to == &vkImageArrayResource::Reflection)
+		return new MultiImage_To_ImageArray_Module();
+
+	if (from == &vkImageArrayResource::Reflection && to == &vkMultiImageResource::Reflection)
+		return new ImageArray_To_MultiImage_Module();
+
+	return NULL;
+}
+
+static bool can_bridge(reflect::output_type* out, reflect::input_type* in)
+{
+	const reflect::TypeDescriptor_Struct* from = out->resource_type();
+	const reflect::TypeDescriptor_Struct* to = in->resource_type();
+
+	return (from == &vkMultiImageResource::Reflection && to == &vkImageArrayResource::Reflection)
+		|| (from == &vkImageArrayResource::Reflection && to == &vkMultiImageResource::Reflection);
+}
+
+const char* Vulkan_Workflow::check_connection(reflect::output_type* out, reflect::input_type* in)
+{
+	if (!out || !in)
+		return "missing port";
+
+	if (!contains(out->owner) || !contains(in->owner))
+		return "module is not in this workflow";
+
+	if (out->owner == in->owner)
+		return "can't connect a module to itself";
+
+	if (!out->resource_type() || !in->resource_type())
+		return "port has no resource type";
+
+	if (out->resource_type() != in->resource_type() && !can_bridge(out, in))
+		return "port types don't match";
+
+	//in's module is upstream of out's: out -> in would close a loop, and none of it would run
+	if (reaches(in->owner, out->owner))
+		return "connection would make a cycle";
+
+	return NULL;
+}
+
+bool Vulkan_Workflow::connect(reflect::output_type* out, reflect::input_type* in)
+{
+	if (const char* reason = check_connection(out, in))
+	{
+		cout << "can't connect: " << reason << "\n";
+		return false;
+	}
+
+	if (in->src_output == out)
+		return true;
+
+	//drop the old source through disconnect() so a transition module it used goes too
+	disconnect(in);
+
+	if (out->resource_type() == in->resource_type())
+		return reflect::connect_ports(out, in);
+
+	Vulkan_Module* link = make_transition_module(out, in);
+	if (!link)
+		return false;
+
+	add(link);
+
+	reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)link->GetDynamicReflection();
+	reflect::input_type* link_in = tD->get_input0(link);
+	reflect::output_type* link_out = tD->get_output0(link);
+
+	if (!reflect::connect_ports(out, link_in) || !reflect::connect_ports(link_out, in))
+	{
+		cout << "can't connect: transition module didn't fit\n";
+		remove(link); //onItemRemoved disconnects whatever did connect
+		return false;
+	}
+
+	return true;
+}
+
+void Vulkan_Workflow::disconnect(reflect::input_type* in)
+{
+	if (!in || !in->src_output)
+		return;
+
+	Vulkan_Module* src = in->src_output->owner;
+	reflect::output_type* src_out = in->src_output;
+
+	reflect::disconnect_port(in);
+
+	//a transition module feeding nothing has no purpose
+	if (is_transition_module(src) && src_out->dest_inputs.empty() && contains(src))
+		remove(src);
+}
+
+void Vulkan_Workflow::disconnect_output(reflect::output_type* out)
+{
+	if (!out)
+		return;
+
+	//copy: disconnecting edits dest_inputs
+	std::vector<reflect::input_type*> dests = out->dest_inputs;
+
+	for (reflect::input_type* in : dests)
+	{
+		if (is_transition_module(in->owner) && contains(in->owner))
+			remove(in->owner); //onItemRemoved disconnects both of its sides
+		else
+			reflect::disconnect_port(in);
+	}
+}
+
+void Vulkan_Workflow::disconnect_all(Vulkan_Module* mod)
+{
+	if (!mod)
+		return;
+
+	for_each_port(mod,
+		[](reflect::input_type* in) { reflect::disconnect_port(in); },
+		[](reflect::output_type* out) { reflect::disconnect_output(out); });
+}
+
+bool Vulkan_Workflow::remove_module(Vulkan_Module* mod)
+{
+	if (!contains(mod))
+		return false;
+
+	//transition modules next to mod: they only exist to bridge to / from it
+	std::vector<Vulkan_Module*> links;
+	for_each_port(mod,
+		[&](reflect::input_type* in) {
+			if (in->src_output && is_transition_module(in->src_output->owner))
+				links.push_back(in->src_output->owner);
+		},
+		[&](reflect::output_type* out) {
+			for (reflect::input_type* in : out->dest_inputs)
+				if (is_transition_module(in->owner))
+					links.push_back(in->owner);
+		});
+
+	remove(mod); //onItemRemoved disconnects it
+
+	//removed one at a time, after mod: remove() can't be re-entered from onItemRemoved.
+	//A link that still has both sides connected bridges something else, so it stays
+	for (Vulkan_Module* link : links)
+	{
+		if (!contains(link))
+			continue;
+
+		reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)link->GetDynamicReflection();
+		reflect::input_type* link_in = tD->get_input0(link);
+		reflect::output_type* link_out = tD->get_output0(link);
+
+		if (!link_in || !link_out || !link_in->src_output || link_out->dest_inputs.empty())
+			remove(link);
+	}
+
+	return true;
+}
+
+//Only disconnects: removing other items from here would re-enter remove() / clear() while
+//they iterate items (remove_module handles neighbouring transition modules)
 void Vulkan_Workflow::onItemRemoved(Vulkan_Module* mod)
 {
+	disconnect_all(mod);
+
 	if (mod == texture_module)
 		texture_module = NULL;
 }

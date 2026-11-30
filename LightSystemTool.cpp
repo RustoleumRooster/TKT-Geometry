@@ -91,7 +91,7 @@ bool Module_GUI_Element::OnEvent(const SEvent& event)
                 my_base->workflow->notifyItemsChanged();   //pos changed: the properties panel re-reads it
             }
             bDragging = false;
-            break;
+            return true;
         case EMIE_LMOUSE_PRESSED_DOWN:
             if (!bMouseDown)
             {
@@ -99,19 +99,23 @@ bool Module_GUI_Element::OnEvent(const SEvent& event)
                 click_pos = mouse_pos;
                 drag_pos = mouse_pos;
             }
-            break;
+            return true;
         case EMIE_MOUSE_MOVED:
             if (bDragging)
             {
                 move(mouse_pos - drag_pos);
                 drag_pos = mouse_pos;
+                return true;
             }
             break;
+        default:
+            break;
         }
-
-        return true;
     }
 
+    //right / middle buttons, wheel, hover: bubble up to the ViewPanel. Irrlicht only moves focus
+    //on a left press, so while this element has focus they'd otherwise be swallowed here
+    //(no right-click, no camera pan)
     return IGUIElement::OnEvent(event);
 }
 
@@ -207,6 +211,18 @@ void Hookup_GUI_Element::draw()
     IGUIElement::draw();
 }
 
+reflect::input_type* Hookup_GUI_Element::get_input()
+{
+    return is_input ? static_cast<reflect::input_type*>(m_inout) : NULL;
+}
+
+reflect::output_type* Hookup_GUI_Element::get_output()
+{
+    return is_input ? NULL : static_cast<reflect::output_type*>(m_inout);
+}
+
+//Left press starts a connection drag (Light_System_Base::begin_port_drag). Irrlicht gives the
+//pressed element focus, so the moves and the release come here even off the port.
 bool Hookup_GUI_Element::OnEvent(const SEvent& event)
 {
     if (event.EventType == EET_MOUSE_INPUT_EVENT)
@@ -215,26 +231,33 @@ bool Hookup_GUI_Element::OnEvent(const SEvent& event)
 
         switch (event.MouseInput.Event)
         {
-        case EMIE_LMOUSE_LEFT_UP:
-            bMouseDown = false;
-            if (mouse_pos == click_pos)
-            {
-                left_click();
-            }
-            break;
         case EMIE_LMOUSE_PRESSED_DOWN:
             click_pos = mouse_pos;
-
-            if (!bMouseDown)
+            bMouseDown = true;
+            my_base->begin_port_drag(this, mouse_pos);
+            return true;
+        case EMIE_MOUSE_MOVED:
+            if (bMouseDown)
             {
-                bMouseDown = true;
+                my_base->update_port_drag(mouse_pos);
+                return true;
             }
             break;
+        case EMIE_LMOUSE_LEFT_UP:
+            if (bMouseDown)
+            {
+                bMouseDown = false;
+                if (mouse_pos == click_pos)
+                    left_click();
+                my_base->end_port_drag(mouse_pos);
+            }
+            return true;
+        default:
+            break;
         }
-
-        return true;
     }
 
+    //right-click / pan: bubble up to the ViewPanel (see Module_GUI_Element::OnEvent)
     return IGUIElement::OnEvent(event);
 }
 
@@ -337,6 +360,8 @@ int reflect::TypeDescriptor_VkMod_Struct::addComponents(Light_System_Base* base,
 
             in->m_gui_element = hookup;
             hookup->m_inout = in;
+            hookup->is_input = true;
+            hookup->m_module = (Vulkan_Module*)obj;
             
             h += 20;
             n_inputs++;
@@ -375,6 +400,8 @@ int reflect::TypeDescriptor_VkMod_Struct::addComponents(Light_System_Base* base,
 
             out->m_gui_element = hookup;
             hookup->m_inout = out;
+            hookup->is_input = false;
+            hookup->m_module = (Vulkan_Module*)obj;
         }
         idx++;
     }
@@ -634,7 +661,10 @@ void LM_System_Panel::disconnect_panel()
     clear_childern();
 
     if (m_base)
+    {
         m_base->gui_connections.clear();
+        m_base->drag_from = NULL;
+    }
 
     TestPanel_2D::disconnect_panel();
 }
@@ -661,6 +691,8 @@ void LM_System_Panel::cameraPan(vector2di mov)
         m_base->cached_texts[0]->pos[i] += mov - cameraDragStartPos;
         m_base->cached_texts[1]->pos[i] += mov - cameraDragStartPos;
     }
+
+    m_base->view_offset += mov - cameraDragStartPos;
 
     cameraDragStartPos = mov;
 }
@@ -700,8 +732,12 @@ void LM_System_Panel::left_click(core::vector2di pos)
         m_base->workflow->setSelected(std::vector<Vulkan_Module*>{});
 }
 
-void LM_System_Panel::right_click(core::vector2di)
+//pos is in screen coords (ViewPanel::getClickPos). Right-clicks on graph elements bubble up
+//to the ViewPanel and end up here too
+void LM_System_Panel::right_click(core::vector2di pos)
 {
+    if (m_base)
+        m_base->graph_right_click(pos);
 }
 
 void LM_System_Panel::drawGrid(video::IVideoDriver* driver, const video::SMaterial material)
@@ -745,6 +781,14 @@ void LM_System_Panel::drawGrid(video::IVideoDriver* driver, const video::SMateri
 
 void LM_System_Panel::render()
 {
+    //deferred graph rebuild (Light_System_Base::request_graph_rebuild). Runs from
+    //RenderList::renderAll, outside any GUI event or draw traversal
+    if (m_base && m_base->graph_dirty)
+    {
+        m_base->graph_dirty = false;
+        m_base->rebuild_graph_view();
+    }
+
     driver->setRenderTarget(getImage(), true, true, video::SColor(255, 4, 4, 4));
     smgr->setActiveCamera(getCamera());
 
@@ -863,6 +907,7 @@ void Light_System_Base::refresh_panel_view()
 
         m_panel->clear_childern();
         gui_connections.clear(); //the hookup elements were just destroyed
+        drag_from = NULL;
 
         if (m_panel->getViewPanel() && workflow)
         {
@@ -913,14 +958,16 @@ void Light_System_Base::refresh_panel_view()
                 else //connections that have a hidden transition module
                 {
                     reflect::output_type* out0 = tD->get_output0(mod);
-                    reflect::input_type* in0 = out0->dest_inputs[0];
-                    
                     reflect::input_type* in1 = tD->get_input0(mod);
+
+                    //a half-connected link has nothing to draw
+                    if (!out0 || !in1 || out0->dest_inputs.empty() || !in1->src_output)
+                        continue;
+
                     reflect::output_type* out1 = in1->src_output;
 
-                    this->gui_connections.push_back(hookup_pair(in0->m_gui_element, out1->m_gui_element));
-
-                    cout << "new connection\n";
+                    for (reflect::input_type* in0 : out0->dest_inputs)
+                        this->gui_connections.push_back(hookup_pair(in0->m_gui_element, out1->m_gui_element));
                 }
             }
         }
@@ -1127,6 +1174,18 @@ void Light_System_Base::rebuild_graph_view()
 
     cached_texts[0]->fill_positions();
     cached_texts[1]->fill_positions();
+
+    //elements are built at the modules' own positions; reapply the camera pan
+    if (m_panel && m_panel->system_gui_element && (view_offset.X != 0 || view_offset.Y != 0))
+    {
+        const core::list<IGUIElement*>& children = m_panel->system_gui_element->getChildren();
+        for (core::list<IGUIElement*>::ConstIterator it = children.begin(); it != children.end(); ++it)
+            (*it)->move(view_offset);
+
+        for (int i = 0; i < 2; i++)
+            for (size_t j = 0; j < cached_texts[i]->pos.size(); j++)
+                cached_texts[i]->pos[j] += view_offset;
+    }
 }
 
 void Light_System_Base::show()
@@ -1192,6 +1251,168 @@ void Light_System_Base::draw_lines(video::IVideoDriver* driver)
             driver->draw2DLine(pos0, pos1, video::SColor(255, 180, 100, 120));
           //driver->draw3DLine(vector3df{ (f32)pos0.X+100,-100,(f32)pos0.Y+100 }, vector3df{ (f32)pos1.X-100,-100,(f32)pos1.Y-100 }, video::SColor(50, 150, 100, 255));
         }
+    }
+
+    //connection being dragged out of a port
+    if (drag_from && drag_moved)
+    {
+        vector2di panel_offset = m_panel->getViewPanel()->getAbsolutePosition().UpperLeftCorner;
+        vector2di pos0 = drag_from->getAbsolutePosition().UpperLeftCorner + vector2di{ 8,8 } - panel_offset;
+        vector2di pos1 = drag_end - panel_offset;
+
+        video::SColor col(255, 200, 200, 200);
+        if (drag_target_state > 0)
+            col = video::SColor(255, 100, 220, 100);
+        else if (drag_target_state < 0)
+            col = video::SColor(255, 220, 70, 70);
+
+        driver->draw2DLine(pos0, pos1, col);
+    }
+}
+
+//================================================================
+// Editing connections
+//
+
+//sorts two ports into (output, input); false unless there's exactly one of each
+static bool get_port_pair(Hookup_GUI_Element* a, Hookup_GUI_Element* b, reflect::output_type*& out, reflect::input_type*& in)
+{
+    if (!a || !b || a->is_input == b->is_input)
+        return false;
+
+    Hookup_GUI_Element* h_out = a->is_input ? b : a;
+    Hookup_GUI_Element* h_in = a->is_input ? a : b;
+
+    out = h_out->get_output();
+    in = h_in->get_input();
+    return out && in;
+}
+
+static Hookup_GUI_Element* find_hookup_in(IGUIElement* e, vector2di pos)
+{
+    const core::list<IGUIElement*>& children = e->getChildren();
+    for (core::list<IGUIElement*>::ConstIterator it = children.begin(); it != children.end(); ++it)
+    {
+        IGUIElement* c = *it;
+        if (!c->isVisible())
+            continue;
+
+        Hookup_GUI_Element* h = dynamic_cast<Hookup_GUI_Element*>(c);
+        if (h && h->getAbsolutePosition().isPointInside(pos))
+            return h;
+
+        if (Hookup_GUI_Element* found = find_hookup_in(c, pos))
+            return found;
+    }
+    return NULL;
+}
+
+Hookup_GUI_Element* Light_System_Base::find_hookup_at(vector2di pos)
+{
+    if (!m_panel || !m_panel->system_gui_element || !m_panel->getViewPanel())
+        return NULL;
+
+    //ports scrolled out of the view can't be hit
+    if (!m_panel->getViewPanel()->getAbsoluteClippingRect().isPointInside(pos))
+        return NULL;
+
+    return find_hookup_in(m_panel->system_gui_element, pos);
+}
+
+void Light_System_Base::begin_port_drag(Hookup_GUI_Element* from, vector2di pos)
+{
+    drag_from = from;
+    drag_end = pos;
+    drag_moved = false;
+    drag_target_state = 0;
+}
+
+void Light_System_Base::update_port_drag(vector2di pos)
+{
+    if (!drag_from)
+        return;
+
+    drag_end = pos;
+    drag_moved = true;
+
+    drag_target_state = 0;
+
+    reflect::output_type* out = NULL;
+    reflect::input_type* in = NULL;
+    if (workflow && get_port_pair(drag_from, find_hookup_at(pos), out, in))
+        drag_target_state = workflow->check_connection(out, in) ? -1 : 1;
+}
+
+void Light_System_Base::end_port_drag(vector2di pos)
+{
+    Hookup_GUI_Element* from = drag_from;
+    bool moved = drag_moved;
+
+    drag_from = NULL;
+    drag_moved = false;
+    drag_target_state = 0;
+
+    //a plain click on a port does nothing
+    if (!from || !moved || !workflow)
+        return;
+
+    Hookup_GUI_Element* target = find_hookup_at(pos);
+
+    reflect::output_type* out = NULL;
+    reflect::input_type* in = NULL;
+
+    if (get_port_pair(from, target, out, in))
+    {
+        if (workflow->connect(out, in))
+            request_graph_rebuild();
+    }
+    else if (!target && from->is_input && from->get_input() && from->get_input()->src_output
+        && m_panel->getViewPanel() && m_panel->getViewPanel()->getAbsoluteClippingRect().isPointInside(pos))
+    {
+        //pulled a connected input's wire off into empty graph space (not off the panel)
+        workflow->disconnect(from->get_input());
+        request_graph_rebuild();
+    }
+}
+
+void Light_System_Base::graph_right_click(vector2di pos)
+{
+    if (!workflow)
+        return;
+
+    Hookup_GUI_Element* h = find_hookup_at(pos);
+    if (!h)
+        return;
+
+    if (h->is_input)
+    {
+        reflect::input_type* in = h->get_input();
+        if (!in || !in->src_output)
+            return;
+        workflow->disconnect(in);
+    }
+    else
+    {
+        reflect::output_type* out = h->get_output();
+        if (!out || out->dest_inputs.empty())
+            return;
+        workflow->disconnect_output(out);
+    }
+
+    request_graph_rebuild();
+}
+
+void Light_System_Base::request_graph_rebuild()
+{
+    graph_dirty = true;
+
+    //the focused graph element is about to be destroyed; Irrlicht would keep sending it mouse
+    //events, which can't bubble to the ViewPanel once it has no parent
+    if (m_panel && m_panel->getViewPanel())
+    {
+        IGUIElement* focus = env->getFocus();
+        if (dynamic_cast<Hookup_GUI_Element*>(focus) || dynamic_cast<Module_GUI_Element*>(focus))
+            env->setFocus(m_panel->getViewPanel());
     }
 }
 

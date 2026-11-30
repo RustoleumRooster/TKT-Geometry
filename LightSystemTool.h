@@ -65,7 +65,9 @@ public:
 };
 namespace reflect
 {
-    class inout_gui_type;
+    struct inout_gui_type;
+    struct input_type;
+    struct output_type;
 }
 class Hookup_GUI_Element : public gui::IGUIElement
 {
@@ -74,10 +76,14 @@ public:
     Hookup_GUI_Element(Light_System_Base* base, gui::IGUIEnvironment* environment, IGUIElement* parent, s32 id, core::rect<s32> rectangle);
 
     Vulkan_Module* m_module = NULL;
-    reflect::inout_gui_type* m_inout = NULL;
+    reflect::inout_gui_type* m_inout = NULL;    //a reflect::input_type if is_input, else a reflect::output_type
+    bool is_input = false;
     Light_System_Base* my_base;
     int module_index = 0;
     int member_idx = 0;
+
+    reflect::input_type* get_input();   //NULL for an output
+    reflect::output_type* get_output(); //NULL for an input
 
     virtual void draw();
     //virtual void move(vector2di d) override;
@@ -230,6 +236,33 @@ public:
 
     void draw_text();
     void draw_lines(video::IVideoDriver*);
+
+    //==========================================
+    // Editing connections in the graph view (all positions are screen coords)
+    //
+    //  drag from a port to a port of the other direction: connect them
+    //  drag from a connected input to empty space:        disconnect it
+    //  right-click an input:                              disconnect it
+    //  right-click an output:                             disconnect everything it feeds
+    //
+    void begin_port_drag(Hookup_GUI_Element* from, vector2di pos);
+    void update_port_drag(vector2di pos);
+    void end_port_drag(vector2di pos);
+    void graph_right_click(vector2di pos);
+    Hookup_GUI_Element* find_hookup_at(vector2di pos);
+
+    //rebuilds the graph view at the next LM_System_Panel::render. Never rebuild directly from
+    //a graph element's OnEvent: the rebuild destroys every graph element, including the caller
+    void request_graph_rebuild();
+    bool graph_dirty = false;
+
+    Hookup_GUI_Element* drag_from = NULL;
+    vector2di drag_end;
+    bool drag_moved = false;
+    int drag_target_state = 0;  //over a port of the other direction: 1 can connect, -1 can't; 0 otherwise
+
+    //accumulated camera pan, reapplied when the graph view is rebuilt
+    vector2di view_offset{ 0,0 };
 //private:
 
 

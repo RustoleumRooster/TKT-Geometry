@@ -355,7 +355,10 @@ namespace reflect
 		int status = INPUT_NOT_CONNECTED;
 
 		u64 forward_uid = 0;
-		
+
+		//the resource struct this port carries (e.g. &vkMultiImageResource::Reflection);
+		//ports only connect when these match, or a transition module can bridge them
+		virtual const reflect::TypeDescriptor_Struct* resource_type() const { return NULL; }
 
 		REFLECT3()
 	};
@@ -376,6 +379,8 @@ namespace reflect
 		virtual void signal() = 0;
 		virtual void push() = 0;
 
+		virtual const reflect::TypeDescriptor_Struct* resource_type() const { return NULL; }
+
 		REFLECT3()
 	};
 
@@ -388,6 +393,8 @@ namespace reflect
 		TY* X = NULL;			//not reflected
 
 		//virtual bool load() override;
+
+		virtual const reflect::TypeDescriptor_Struct* resource_type() const override { return &TY::Reflection; }
 
 		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &input<TY>::Reflection; }
 		REFLECT_CUSTOM_STRUCT()
@@ -406,6 +413,8 @@ namespace reflect
 		virtual void signal() override;
 		virtual void push() override;
 
+		virtual const reflect::TypeDescriptor_Struct* resource_type() const override { return &TY::Reflection; }
+
 		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &output<TY>::Reflection; }
 		REFLECT_CUSTOM_STRUCT()
 	};
@@ -414,51 +423,27 @@ namespace reflect
 	void connect(output<vkImageArrayResource>* in, input<vkMultiImageResource>* out);
 	void connect(output<vkMultiImageResource>* in, input<vkImageArrayResource>* out);
 
+	//Port wiring. A connection lives in both ports and must stay in step:
+	//	output: dest_inputs[i] / output_uids[i] / output_member[i]  (parallel; uids + members are saved)
+	//	input:  src_output, input_uid, input_member, status
+	//Ports need their owner set (Vulkan_Module::set_ptrs, called by module constructors).
+
+	//Connects out -> in. An input has one source, so in's old connection is dropped first;
+	//an output can feed any number of inputs. Refuses (returns false) when either port has no
+	//owner, both are on the same module, or the resource types differ. No cycle check: see
+	//Vulkan_Workflow::connect for the editor-level checks.
+	bool connect_ports(output_type* out, input_type* in);
+
+	//drops in's connection, if it has one
+	void disconnect_port(input_type* in);
+
+	//drops every connection from out
+	void disconnect_output(output_type* out);
+
 	template <typename TY>
 	void connect( output<TY>* out, input<TY>* in)
 	{
-		//in->input_uid = out->my_uid;
-		in->input_uid = out->owner->m_uid;
-		//out->output_uids.push_back(in->my_uid);
-		out->output_uids.push_back(in->owner->m_uid);
-
-		Vulkan_Module* out_module = out->owner;
-		Vulkan_Module* in_module = in->owner;
-
-		if (!out_module || !in_module)
-			return;
-
-		reflect::TypeDescriptor_Struct* out_tD = out_module->GetDynamicReflection();
-		for (int i=0;i< out_tD->members.size();i++)
-		{
-			reflect::Member& m = out_tD->members[i];
-
-			if ((char*)out_module + m.offset == (char*)out)
-			{
-				in->input_member = m.name;
-				in->src_output = (reflect::output_type*)m.get(out_module);
-				in->status = reflect::INPUT_WAITING;
-			}
-		}
-
-		reflect::TypeDescriptor_Struct* in_tD = in_module->GetDynamicReflection();
-		for (int i = 0; i < in_tD->members.size(); i++)
-		{
-			reflect::Member& m = in_tD->members[i];
-
-			if ((char*)in_module + m.offset == (char*)in)
-			{
-				out->output_member.push_back(m.name);
-				out->dest_inputs.push_back((reflect::input_type*)m.get(in_module));
-			}
-		}
-
-	}
-
-	template <typename TY>
-	void disconnect(input<TY>* in, output<TY>* out)
-	{
-
+		connect_ports(out, in);
 	}
 
 	template <typename TY>
@@ -707,6 +692,34 @@ public:
 	bool save(const std::string& fname);
 	bool load(const std::string& fname); //replaces any modules already in the workflow
 	bool clone_from(Vulkan_Workflow* src); //fresh copy for running; a run mutates module state
+
+	//==========================================
+	// Editing connections (node graph editor)
+	//
+	// Transition modules (REFLECT_VKMOD_FLAG_TRANSITION_MODULE) are hidden in the graph view:
+	// connect() adds one when the port types differ but can be bridged, and disconnect() /
+	// remove_module() delete any that are left with nothing to bridge.
+
+	//NULL if out -> in is allowed, otherwise the reason it isn't
+	const char* check_connection(reflect::output_type* out, reflect::input_type* in);
+
+	//replaces in's current connection; false (and prints why) if check_connection refuses
+	bool connect(reflect::output_type* out, reflect::input_type* in);
+
+	//drops in's connection, and the transition module it went through, if any
+	void disconnect(reflect::input_type* in);
+
+	//drops every connection from out, removing transition modules it fed
+	void disconnect_output(reflect::output_type* out);
+
+	//drops every connection to and from mod
+	void disconnect_all(Vulkan_Module* mod);
+
+	//removes and deletes mod, plus transition modules that only served it
+	bool remove_module(Vulkan_Module* mod);
+
+	bool contains(Vulkan_Module* mod) const;
+	static bool is_transition_module(Vulkan_Module* mod);
 
 	void onItemRemoved(Vulkan_Module* mod) override;
 

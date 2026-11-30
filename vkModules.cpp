@@ -128,23 +128,104 @@ namespace reflect
 		static TypeDescriptor_U64 typeDesc;
 		return &typeDesc;
 	}
-	/*
-	void connect(output<vkImageArrayResource>* in, input<vkMultiImageResource>* out)
+	//name of the member of mod that lives at port, or NULL
+	static const char* port_member_name(Vulkan_Module* mod, const void* port)
 	{
-		ImageArray_To_MultiImage_Module* link_module = (ImageArray_To_MultiImage_Module* )in->owner->vulkan->create_module<ImageArray_To_MultiImage_Module>();
-		
-		connect(in, &link_module->images_in);
-		connect(&link_module->images_out,out);
+		reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
+		for (reflect::Member& m : tD->members)
+		{
+			if ((char*)mod + m.offset == (const char*)port)
+				return m.name;
+		}
+		return NULL;
 	}
 
-	void connect(output<vkMultiImageResource>* in, input<vkImageArrayResource>* out)
+	bool connect_ports(output_type* out, input_type* in)
 	{
-		MultiImage_To_ImageArray_Module* link_module = (MultiImage_To_ImageArray_Module*)in->owner->vulkan->create_module<MultiImage_To_ImageArray_Module>();
-	
-		connect(in, &link_module->images_in);
-		connect(&link_module->images_out, out);
-	}*/
+		if (!out || !in || !out->owner || !in->owner)
+			return false;
 
+		if (out->owner == in->owner)
+			return false;
+
+		if (out->resource_type() != in->resource_type())
+			return false;
+
+		if (in->src_output == out)
+			return true; //already connected
+
+		//both names before changing anything, so a failed lookup leaves both ports as they were
+		const char* out_name = port_member_name(out->owner, out);
+		const char* in_name = port_member_name(in->owner, in);
+
+		if (!out_name || !in_name)
+			return false;
+
+		disconnect_port(in);
+
+		in->src_output = out;
+		in->input_uid = out->owner->m_uid;
+		in->input_member = out_name;
+		in->status = INPUT_WAITING;
+
+		out->dest_inputs.push_back(in);
+		out->output_uids.push_back(in->owner->m_uid);
+		out->output_member.push_back(in_name);
+
+		return true;
+	}
+
+	void disconnect_port(input_type* in)
+	{
+		if (!in)
+			return;
+
+		output_type* out = in->src_output;
+
+		if (out)
+		{
+			for (size_t k = 0; k < out->dest_inputs.size(); k++)
+			{
+				if (out->dest_inputs[k] != in)
+					continue;
+
+				out->dest_inputs.erase(out->dest_inputs.begin() + k);
+
+				//kept parallel with dest_inputs (deserialize prunes entries it can't resolve)
+				if (k < out->output_uids.size())
+					out->output_uids.erase(out->output_uids.begin() + k);
+				if (k < out->output_member.size())
+					out->output_member.erase(out->output_member.begin() + k);
+				break;
+			}
+		}
+
+		in->src_output = NULL;
+		in->input_uid = 0;
+		in->input_member.clear();
+		in->status = INPUT_NOT_CONNECTED;
+		in->ready = false;
+	}
+
+	void disconnect_output(output_type* out)
+	{
+		if (!out)
+			return;
+
+		while (!out->dest_inputs.empty())
+		{
+			input_type* in = out->dest_inputs.back();
+
+			if (in->src_output == out)
+				disconnect_port(in); //erases it from dest_inputs
+			else
+				out->dest_inputs.pop_back(); //stale entry: don't touch in's real connection
+		}
+
+		//anything left over didn't resolve to a live input
+		out->output_uids.clear();
+		out->output_member.clear();
+	}
 }
 
 Vulkan_App::Vulkan_App(Geometry_Assets* geo_assets, Lightmap_Configuration* configuration, video::IVideoDriver* driver)
@@ -1400,31 +1481,45 @@ namespace reflect
 				if (reflect::is_output_member(m))
 				{
 					reflect::output_type* out = (reflect::output_type*)m.get(mod);
-					
-					for (int i=0; i<out->output_uids.size() ; i++)
+
+					//entries that don't resolve are dropped, so output_uids / output_member
+					//stay parallel with dest_inputs (disconnect_port relies on it)
+					std::vector<u64> kept_uids;
+					std::vector<std::string> kept_members;
+
+					size_t n = std::min(out->output_uids.size(), out->output_member.size());
+					for (size_t i = 0; i < n; i++)
 					{
 						Vulkan_Module* mod2 = workflow->find(out->output_uids[i]);
-						if (mod2)
-						{
-							//reflect::input_type* in = (reflect::input_type *)mod2->get_inout_by_name(out->output_member[i]);
-							//reflect::inout_gui_type* in_ = mod2->get_input_by_name(out->output_member[i]);
-							reflect::input_type* in = mod2->get_input_by_name(out->output_member[i]);
-							if (in)
-							{
-								out->dest_inputs.push_back(in);
-								in->src_output = out;
-								in->status = reflect::INPUT_WAITING; //as reflect::connect does; not serialized
-							}
-							else
-							{
-								cout << "could not find " << out->output_member[i] << "\n";
-							}
-						}
-						else
+						if (!mod2)
 						{
 							cout << "could not find " << out->output_uids[i] << "\n";
+							continue;
 						}
+
+						reflect::input_type* in = mod2->get_input_by_name(out->output_member[i]);
+						if (!in)
+						{
+							cout << "could not find " << out->output_member[i] << "\n";
+							continue;
+						}
+
+						if (in->src_output)
+						{
+							cout << "input " << out->output_member[i] << " has more than one source, keeping the first\n";
+							continue;
+						}
+
+						out->dest_inputs.push_back(in);
+						in->src_output = out;
+						in->status = reflect::INPUT_WAITING; //as reflect::connect does; not serialized
+
+						kept_uids.push_back(out->output_uids[i]);
+						kept_members.push_back(out->output_member[i]);
 					}
+
+					out->output_uids = kept_uids;
+					out->output_member = kept_members;
 				}
 			}
 		}
