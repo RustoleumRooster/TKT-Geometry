@@ -240,6 +240,9 @@
     <ClCompile Include="vkAreaLightModule.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="tkt_graph.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="vkRoutines.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -567,6 +570,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="tkt_reflection_factory.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tkt_graph.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="tkt_set.h">

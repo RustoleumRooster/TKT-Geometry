@@ -33,7 +33,7 @@ public:
 
 	void initBuffers();
 	void initTriangleListBuffers();
-	void uploadTriangleList(const GPU_Triangle_List_Data& list, reflect::output<vkBufferResource>& port);
+	void uploadTriangleList(const GPU_Triangle_List_Data& list, reflect::vk_output<vkBufferResource>& port);
 
 	void createIndexBuffer();
 	void createVertexBuffer();
@@ -43,15 +43,15 @@ public:
 	void createOutputBuffer();
 	virtual void run();
 
-	reflect::output<vkBufferResource> vertices;
-	reflect::output<vkBufferResource> indices;
-	reflect::output<vkBufferResource> lm_uvs;
-	reflect::output<vkBufferResource> bvh_nodes;
-	reflect::output<vkBufferResource> edges;
-	reflect::output<vkBufferResource> scratchpad;
+	reflect::vk_output<vkBufferResource> vertices;
+	reflect::vk_output<vkBufferResource> indices;
+	reflect::vk_output<vkBufferResource> lm_uvs;
+	reflect::vk_output<vkBufferResource> bvh_nodes;
+	reflect::vk_output<vkBufferResource> edges;
+	reflect::vk_output<vkBufferResource> scratchpad;
 	//GPU triangle lists, one port per channel (see gpu_triangle_lists.h)
-	reflect::output<vkBufferResource> area_lights;
-	reflect::output<vkBufferResource> sky_triangles;
+	reflect::vk_output<vkBufferResource> area_lights;
+	reflect::vk_output<vkBufferResource> sky_triangles;
 
 	uint16_t n_indices = 0;
 	uint16_t n_vertices = 0;
@@ -83,8 +83,8 @@ public:
 
 	Lightmap_Configuration* configuration = NULL;
 
-	reflect::input<vkMultiImageResource> images_in;
-	reflect::output<vkImageArrayResource> images_out;
+	reflect::vk_input<vkMultiImageResource> images_in;
+	reflect::vk_output<vkImageArrayResource> images_out;
 
 	REFLECT_VKMOD()
 };
@@ -105,8 +105,8 @@ public:
 
 	Lightmap_Configuration* configuration = NULL;
 
-	reflect::input<vkImageArrayResource> images_in;
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_input<vkImageArrayResource> images_in;
+	reflect::vk_output<vkMultiImageResource> images_out;
 	
 	REFLECT_VKMOD()
 };
@@ -127,8 +127,8 @@ public:
 
 	Lightmap_Configuration* configuration = NULL;
 
-	reflect::input<vkMultiImageResource> images_in;
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_input<vkMultiImageResource> images_in;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	REFLECT_VKMOD()
 };
@@ -161,9 +161,9 @@ public:
 
 	vkUniformBufferResource ubo;
 
-	reflect::input<vkMultiImageResource> images_in_0;
-	reflect::input<vkMultiImageResource> images_in_1;
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_input<vkMultiImageResource> images_in_0;
+	reflect::vk_input<vkMultiImageResource> images_in_1;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	REFLECT_VKMOD()
 };
@@ -184,7 +184,7 @@ public:
 
 	Lightmap_Configuration* configuration = NULL;
 
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	REFLECT_VKMOD()
 };
@@ -207,7 +207,7 @@ public:
 
 	Lightmap_Configuration* configuration = NULL;
 
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	std::vector<video::ITexture*> textures;
 
@@ -243,8 +243,8 @@ public:
 
 	MyBufferObject* shaderParamsBufferObject = NULL;
 
-	reflect::input<vkMultiImageResource> images_in;
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_input<vkMultiImageResource> images_in;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	REFLECT_VKMOD()
 };
@@ -285,7 +285,7 @@ public:
 
 	virtual void run() override;
 
-	reflect::input<vkMultiImageResource> images_in;
+	reflect::vk_input<vkMultiImageResource> images_in;
 
 	std::vector<video::ITexture*> textures;
 
@@ -310,7 +310,7 @@ public:
 
 	virtual void run() override;
 
-	reflect::input<vkImageArrayResource> images_in;
+	reflect::vk_input<vkImageArrayResource> images_in;
 
 	std::vector<video::ITexture*> textures;
 

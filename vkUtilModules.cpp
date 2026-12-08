@@ -108,7 +108,7 @@ void Geometry_Module::initTriangleListBuffers()
 	uploadTriangleList(geo_assets->triangle_lists[GPU_TRIS_SKY], sky_triangles);
 }
 
-void Geometry_Module::uploadTriangleList(const GPU_Triangle_List_Data& list, reflect::output<vkBufferResource>& port)
+void Geometry_Module::uploadTriangleList(const GPU_Triangle_List_Data& list, reflect::vk_output<vkBufferResource>& port)
 {
 	//Vulkan can't create a zero sized buffer, so an empty list uploads one zeroed pair.
 	//Consumers take their counts from Geometry_Assets, never from the buffer size.
@@ -283,7 +283,7 @@ void Create_Lightmap_Images_Module::createImages()
 //
 
 REFLECT_VKMOD_BEGIN(MultiImage_To_ImageArray_Module)
-	REFLECT_VKMOD_FLAG(REFLECT_VKMOD_FLAG_TRANSITION_MODULE)
+	REFLECT_GRAPH_FLAG(GRAPH_FLAG_TRANSITION_NODE)
 	ALIAS("Images to Image Array")
 	INHERIT_FROM(Vulkan_Module)
 	REFLECT_STRUCT_MEMBER(images_in)
@@ -338,7 +338,7 @@ void MultiImage_To_ImageArray_Module::createImages()
 
 REFLECT_VKMOD_BEGIN(ImageArray_To_MultiImage_Module)
 	ALIAS("Image Array to Images")
-	REFLECT_VKMOD_FLAG(REFLECT_VKMOD_FLAG_TRANSITION_MODULE)
+	REFLECT_GRAPH_FLAG(GRAPH_FLAG_TRANSITION_NODE)
 	INHERIT_FROM(Vulkan_Module)
 	REFLECT_STRUCT_MEMBER(images_in)
 	REFLECT_STRUCT_MEMBER(images_out)
@@ -1009,14 +1009,14 @@ REFLECT_VKMOD_BEGIN(Sunlight_Module)
 	REFLECT_STRUCT_MEMBER(images_in)
 	REFLECT_STRUCT_MEMBER(images_out)
 	REFLECT_STRUCT_MEMBER_FORWARD(images_in, images_out)
-	REFLECT_VKMOD_SETTING(sun_angle, "Sun Size (deg)")
-	REFLECT_VKMOD_SETTING(intensity, "Intensity")
-	REFLECT_VKMOD_SETTING(n_passes, "Passes (x256 rays)")
-	REFLECT_VKMOD_SETTING(min_coverage, "Min Texel Coverage")
-	REFLECT_VKMOD_SETTING(seed, "Noise Seed")
-	REFLECT_VKMOD_SETTING(miss_is_sky, "Miss Is Sky")
-	REFLECT_VKMOD_SETTING(debug_mode, "Debug Mode")
-	REFLECT_VKMOD_SETTING(debug_ray_length, "Debug Ray Length")
+	REFLECT_GRAPH_SETTING(sun_angle, "Sun Size (deg)")
+	REFLECT_GRAPH_SETTING(intensity, "Intensity")
+	REFLECT_GRAPH_SETTING(n_passes, "Passes (x256 rays)")
+	REFLECT_GRAPH_SETTING(min_coverage, "Min Texel Coverage")
+	REFLECT_GRAPH_SETTING(seed, "Noise Seed")
+	REFLECT_GRAPH_SETTING(miss_is_sky, "Miss Is Sky")
+	REFLECT_GRAPH_SETTING(debug_mode, "Debug Mode")
+	REFLECT_GRAPH_SETTING(debug_ray_length, "Debug Ray Length")
 REFLECT_VKMOD_END()
 
 REFLECT_MULTI_STRUCT_BEGIN(Sunlight_Module::Debug_Mode_Option)

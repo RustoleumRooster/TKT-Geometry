@@ -92,7 +92,7 @@ public:
 	};
 
 	//=================================
-	// Settings (REFLECT_VKMOD_SETTING, edited in the module properties widget)
+	// Settings (REFLECT_GRAPH_SETTING, edited in the module properties widget)
 	//
 	f32 sun_angle = 0.53f;			//apparent diameter of the sun in degrees (real sun ~0.53)
 	f32 intensity = 1.0f;			//texel value for a fully lit surface facing the sun
@@ -124,15 +124,15 @@ public:
 
 	vkUniformBufferResource ubo;
 
-	reflect::input<vkBufferResource> vertices;
-	reflect::input<vkBufferResource> indices;
-	reflect::input<vkBufferResource> lm_uvs;
-	reflect::input<vkBufferResource> bvh_nodes;
-	reflect::input<vkBufferResource> edges;
-	reflect::input<vkBufferResource> scratchpad;
-	reflect::input<vkMultiImageResource> images_in;
+	reflect::vk_input<vkBufferResource> vertices;
+	reflect::vk_input<vkBufferResource> indices;
+	reflect::vk_input<vkBufferResource> lm_uvs;
+	reflect::vk_input<vkBufferResource> bvh_nodes;
+	reflect::vk_input<vkBufferResource> edges;
+	reflect::vk_input<vkBufferResource> scratchpad;
+	reflect::vk_input<vkMultiImageResource> images_in;
 
-	reflect::output<vkMultiImageResource> images_out;
+	reflect::vk_output<vkMultiImageResource> images_out;
 
 	Triangle_Transformer* triangle_trans = NULL;
 

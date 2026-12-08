@@ -30,7 +30,7 @@ extern VkDevice vk_device = NULL;
 reflect::Vulkan_Reflection_Factory Vulkan_Module::factory{};
 
 /*
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(int, reflect::input)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(int, reflect::vk_input)
 	REFLECT_STRUCT_MEMBER(my_uid)
 	REFLECT_STRUCT_MEMBER(input_uids)
 REFLECT_STRUCT_END()*/
@@ -60,50 +60,40 @@ REFLECT_STRUCT3_BEGIN(vkImageSubresource)
 	REFLECT_STRUCT_MEMBER(ImageView)
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkImageArrayResource, reflect::input)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkImageArrayResource, reflect::vk_input)
 	INHERIT_FROM(reflect::input_type)
 	REFLECT_STRUCT_MEMBER(input_uid)
 	REFLECT_STRUCT_MEMBER(input_member)
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkImageArrayResource, reflect::output)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkImageArrayResource, reflect::vk_output)
 	INHERIT_FROM(reflect::output_type)
 	REFLECT_STRUCT_MEMBER(output_uids)
 	REFLECT_STRUCT_MEMBER(output_member);
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkMultiImageResource, reflect::input)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkMultiImageResource, reflect::vk_input)
 	INHERIT_FROM(reflect::input_type)
 	REFLECT_STRUCT_MEMBER(input_uid)
 	REFLECT_STRUCT_MEMBER(input_member)
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkMultiImageResource, reflect::output)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkMultiImageResource, reflect::vk_output)
 	INHERIT_FROM(reflect::output_type)
 	REFLECT_STRUCT_MEMBER(output_uids)
 	REFLECT_STRUCT_MEMBER(output_member);
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkBufferResource, reflect::output)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkBufferResource, reflect::vk_output)
 	INHERIT_FROM(reflect::output_type)
 	REFLECT_STRUCT_MEMBER(output_uids)
 	REFLECT_STRUCT_MEMBER(output_member);
 REFLECT_STRUCT_END()
 
-REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkBufferResource, reflect::input)
+REFLECT_CUSTOM_STRUCT_BEGIN_TEMPLATE(vkBufferResource, reflect::vk_input)
 	INHERIT_FROM(reflect::input_type)
 	REFLECT_STRUCT_MEMBER(input_uid)
 	REFLECT_STRUCT_MEMBER(input_member)
-REFLECT_STRUCT_END()
-
-//ports are graph wiring, edited in the node graph: editing their uids in a form
-//would leave the live connections (dest_inputs / src_output) out of step
-REFLECT_STRUCT3_BEGIN(reflect::input_type)
-	HIDE_IN_FORMS()
-REFLECT_STRUCT_END()
-
-REFLECT_STRUCT3_BEGIN(reflect::output_type)
-	HIDE_IN_FORMS()
 REFLECT_STRUCT_END()
 
 namespace reflect
@@ -127,104 +117,6 @@ namespace reflect
 	TypeDescriptor* getPrimitiveDescriptor<VkBuffer>() {
 		static TypeDescriptor_U64 typeDesc;
 		return &typeDesc;
-	}
-	//name of the member of mod that lives at port, or NULL
-	static const char* port_member_name(Vulkan_Module* mod, const void* port)
-	{
-		reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
-		for (reflect::Member& m : tD->members)
-		{
-			if ((char*)mod + m.offset == (const char*)port)
-				return m.name;
-		}
-		return NULL;
-	}
-
-	bool connect_ports(output_type* out, input_type* in)
-	{
-		if (!out || !in || !out->owner || !in->owner)
-			return false;
-
-		if (out->owner == in->owner)
-			return false;
-
-		if (out->resource_type() != in->resource_type())
-			return false;
-
-		if (in->src_output == out)
-			return true; //already connected
-
-		//both names before changing anything, so a failed lookup leaves both ports as they were
-		const char* out_name = port_member_name(out->owner, out);
-		const char* in_name = port_member_name(in->owner, in);
-
-		if (!out_name || !in_name)
-			return false;
-
-		disconnect_port(in);
-
-		in->src_output = out;
-		in->input_uid = out->owner->m_uid;
-		in->input_member = out_name;
-		in->status = INPUT_WAITING;
-
-		out->dest_inputs.push_back(in);
-		out->output_uids.push_back(in->owner->m_uid);
-		out->output_member.push_back(in_name);
-
-		return true;
-	}
-
-	void disconnect_port(input_type* in)
-	{
-		if (!in)
-			return;
-
-		output_type* out = in->src_output;
-
-		if (out)
-		{
-			for (size_t k = 0; k < out->dest_inputs.size(); k++)
-			{
-				if (out->dest_inputs[k] != in)
-					continue;
-
-				out->dest_inputs.erase(out->dest_inputs.begin() + k);
-
-				//kept parallel with dest_inputs (deserialize prunes entries it can't resolve)
-				if (k < out->output_uids.size())
-					out->output_uids.erase(out->output_uids.begin() + k);
-				if (k < out->output_member.size())
-					out->output_member.erase(out->output_member.begin() + k);
-				break;
-			}
-		}
-
-		in->src_output = NULL;
-		in->input_uid = 0;
-		in->input_member.clear();
-		in->status = INPUT_NOT_CONNECTED;
-		in->ready = false;
-	}
-
-	void disconnect_output(output_type* out)
-	{
-		if (!out)
-			return;
-
-		while (!out->dest_inputs.empty())
-		{
-			input_type* in = out->dest_inputs.back();
-
-			if (in->src_output == out)
-				disconnect_port(in); //erases it from dest_inputs
-			else
-				out->dest_inputs.pop_back(); //stale entry: don't touch in's real connection
-		}
-
-		//anything left over didn't resolve to a live input
-		out->output_uids.clear();
-		out->output_member.clear();
 	}
 }
 
@@ -258,10 +150,12 @@ void Vulkan_App::cleanup()
 	}
 }
 
+//a vk module's ports are all vk_input<> / vk_output<>
+static reflect::vk_input_base* vk_in(reflect::input_type* in) { return static_cast<reflect::vk_input_base*>(in); }
+static reflect::vk_output_base* vk_out(reflect::output_type* out) { return static_cast<reflect::vk_output_base*>(out); }
+
 Vulkan_Module::Vulkan_Module()
-	: vulkan{ vulkan }
 {
-	m_uid = random_number();
 }
 
 void Vulkan_Module::initialize(Vulkan_App* vulkan)
@@ -274,18 +168,11 @@ void Vulkan_Module::initialize(Vulkan_App* vulkan)
 
 bool Vulkan_Module::all_resources_ready()
 {
-	reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
-
-	for (reflect::Member& m : tD->members)
-	{
-		if (reflect::is_input_member(m))
-		{
-			reflect::input_type* in = (reflect::input_type*)m.get(this);
-			if (in->ready == false)
-				return false;
-		}
-	}
-	return true;
+	bool ready = true;
+	for_each_port(
+		[&](reflect::input_type* in) { if (!vk_in(in)->ready) ready = false; },
+		[](reflect::output_type*) {});
+	return ready;
 }
 
 //Runs the module and records its wall time and the compute dispatches it issued
@@ -320,30 +207,20 @@ bool Vulkan_Module::signaled()
 
 	if(all_resources_ready())
 	{
-		reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
-
 		my_status = VK_MODULE_RAN;
 
-		cout << tD->name << ": running \n";
+		cout << GetDynamicReflection()->name << ": running \n";
 
 		timed_run();
 
-		for (reflect::Member& m : tD->members)
-		{
-			if (reflect::is_input_member(m))
-			{
-				reflect::input_type* in = (reflect::input_type*)m.get(this);
-				in->src_output->consume(in);
-			}
-			else if (reflect::is_output_member(m))
-			{
-				reflect::output_type* out = (reflect::output_type*)m.get(this);
-				if (out->ready)
-				{
-					out->signal();
-				}
-			}
-		}
+		for_each_port(
+			[](reflect::input_type* in) {
+				vk_out(in->src_output)->consume(in);
+			},
+			[](reflect::output_type* out) {
+				if (vk_out(out)->ready)
+					vk_out(out)->signal();
+			});
 		return true;
 	}
 	return false;
@@ -356,85 +233,35 @@ void Vulkan_Module::run_and_push()
 
 	if (all_resources_ready())
 	{
-		reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
-
 		my_status = VK_MODULE_RAN;
 
-		cout << tD->name << ": running \n";
+		cout << GetDynamicReflection()->name << ": running \n";
 
 		timed_run();
 
-		for (reflect::Member& m : tD->members)
-		{
-			if (reflect::is_output_member(m))
-			{
-				reflect::output_type* out = (reflect::output_type*)m.get(this);
-				if (out->ready)
-				{
-					out->push();
-				}
-			}
-		}
+		for_each_port(
+			[](reflect::input_type*) {},
+			[](reflect::output_type* out) {
+				if (vk_out(out)->ready)
+					vk_out(out)->push();
+			});
 	}
 }
 
 void Vulkan_Module::set_ptrs()
 {
+	set_port_owners();
+
 	reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
 
 	for (reflect::Member& m : tD->members)
 	{
-		if(reflect::is_input_member(m))
+		if (reflect::is_input_member(m) && m.forward_output != 0xFF)
 		{
-			reflect::input_type* in = (reflect::input_type*)m.get(this);
-			in->owner = this;
-
-			if (m.forward_output != 0xFF)
-			{
-				reflect::Member& forward_m = tD->members[m.forward_output];
-				in->forward_output = (reflect::output_type*)forward_m.get(this);
-			}
-		}
-		else if (reflect::is_output_member(m))
-		{
-			reflect::output_type* out = (reflect::output_type*)m.get(this);
-			out->owner = this;
+			reflect::Member& forward_m = tD->members[m.forward_output];
+			vk_in((reflect::input_type*)m.get(this))->forward_output = (reflect::output_type*)forward_m.get(this);
 		}
 	}
-}
-
-reflect::input_type* Vulkan_Module::get_input_by_name(std::string str)
-{
-	reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
-
-	//tD->dump((void*)this, 0);
-
-	for (reflect::Member& m : tD->members)
-	{
-		//only ports: connections are saved by member name, settings are never connected
-		if (reflect::is_input_member(m) && strcmp(m.name, str.c_str()) == 0)
-		{
-			return (reflect::input_type*)m.get(this);
-		}
-		/*
-		if (reflect::is_input_member(m))
-		{
-			reflect::input_type* in = (reflect::input_type*)m.get(this);
-			in->owner = this;
-
-			if (m.forward_output != 0xFF)
-			{
-				reflect::Member& forward_m = tD->members[m.forward_output];
-				in->forward_output = (reflect::output_type*)forward_m.get(this);
-			}
-		}
-		else if (reflect::is_output_member(m))
-		{
-			reflect::output_type* out = (reflect::output_type*)m.get(this);
-			out->owner = this;
-		}*/
-	}
-	return NULL;
 }
 
 void Vulkan_Module::createComputePipeline(const char* shader_path)
@@ -588,7 +415,7 @@ void Vulkan_App::status()
 				if (reflect::is_input_member(m))
 				{
 					reflect::input_type* in = (reflect::input_type*)m.get(vk);
-					if (!in->ready)
+					if (!vk_in(in)->ready)
 					{
 						cout << "  " << m.name << " is not ready\n";
 					}
@@ -606,12 +433,11 @@ void Vulkan_App::run_workflow()
 
 		for (reflect::Member& m : tD->members)
 		{
-			//only inputs have a connection status; other members aren't input_type
 			if (!reflect::is_input_member(m))
 				continue;
 
 			reflect::input_type* in = (reflect::input_type*)m.get(vk);
-			if (in->status == reflect::INPUT_NOT_CONNECTED)
+			if (!in->is_connected())
 			{
 				std::cout << tD->name << " disabled\n";
 				vk->enabled = false;
@@ -1411,14 +1237,16 @@ void vkMemoryResource::find_consumers(reflect::output_type* out)
 
 	for (reflect::input_type* dest : out->dest_inputs)
 	{
-		if (dest->owner->enabled == false)
+		reflect::vk_input_base* vk_dest = vk_in(dest);
+
+		if (vk_dest->owner_module()->enabled == false)
 			continue;
 
 		consumers.push_back(dest);
 
-		if (dest->forward_output != NULL)
+		if (vk_dest->forward_output != NULL)
 		{
-			find_consumers(dest->forward_output);
+			find_consumers(vk_dest->forward_output);
 		}
 	}
 }
@@ -1456,186 +1284,15 @@ namespace reflect
 }
 
 
-namespace reflect
-{
-	void TypeDescriptor_VkWorkflow_Struct::serialize(std::ofstream& f, const void* obj)
-	{
-		TypeDescriptor_Struct::serialize(f, obj);
-	}
-
-	void TypeDescriptor_VkWorkflow_Struct::deserialize(std::ifstream& f, void* obj)
-	{
-		TypeDescriptor_Struct::deserialize(f, obj);
-
-		Vulkan_Workflow* workflow = (Vulkan_Workflow*)obj;
-
-		//Set input/output pointers
-		for (Vulkan_Module* mod : workflow->items)
-		{
-			reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
-
-			//tD->dump((void*)mod,0);
-
-			for (reflect::Member& m : tD->members)
-			{
-				if (reflect::is_output_member(m))
-				{
-					reflect::output_type* out = (reflect::output_type*)m.get(mod);
-
-					//entries that don't resolve are dropped, so output_uids / output_member
-					//stay parallel with dest_inputs (disconnect_port relies on it)
-					std::vector<u64> kept_uids;
-					std::vector<std::string> kept_members;
-
-					size_t n = std::min(out->output_uids.size(), out->output_member.size());
-					for (size_t i = 0; i < n; i++)
-					{
-						Vulkan_Module* mod2 = workflow->find(out->output_uids[i]);
-						if (!mod2)
-						{
-							cout << "could not find " << out->output_uids[i] << "\n";
-							continue;
-						}
-
-						reflect::input_type* in = mod2->get_input_by_name(out->output_member[i]);
-						if (!in)
-						{
-							cout << "could not find " << out->output_member[i] << "\n";
-							continue;
-						}
-
-						if (in->src_output)
-						{
-							cout << "input " << out->output_member[i] << " has more than one source, keeping the first\n";
-							continue;
-						}
-
-						out->dest_inputs.push_back(in);
-						in->src_output = out;
-						in->status = reflect::INPUT_WAITING; //as reflect::connect does; not serialized
-
-						kept_uids.push_back(out->output_uids[i]);
-						kept_members.push_back(out->output_member[i]);
-					}
-
-					out->output_uids = kept_uids;
-					out->output_member = kept_members;
-				}
-			}
-		}
-	}
-}
-
-
 //============================================================================
 //  Add type to factory at initialization
 
 
 namespace reflect
 {
-	TypeDescriptor_VkMod_Struct::TypeDescriptor_VkMod_Struct(void (*init)(TypeDescriptor_Struct*)) : reflect::TypeDescriptor_Struct(init)
+	TypeDescriptor_VkMod_Struct::TypeDescriptor_VkMod_Struct(void (*init)(TypeDescriptor_Struct*)) : reflect::TypeDescriptor_GraphNode_Struct(init)
 	{
 		Vulkan_Module::factory.addType(this);
-	}
-
-	int TypeDescriptor_VkMod_Struct::load_version = 1;
-
-	void TypeDescriptor_VkMod_Struct::serialize(std::ofstream& f, const void* obj)
-	{
-		//everything but settings, in order (the original format)
-		u32 n_settings = 0;
-		for (const Member& m : members)
-		{
-			if (m.flags & FLAG_VKMOD_SETTING)
-				n_settings++;
-			else
-				m.type->serialize(f, (char*)obj + m.offset);
-		}
-
-		//settings: count, then (name\0, u32 byte length, value)
-		f.write((char*)&n_settings, sizeof(u32));
-
-		for (const Member& m : members)
-		{
-			if (!(m.flags & FLAG_VKMOD_SETTING))
-				continue;
-
-			f << m.name << '\0';
-
-			u32 len = 0;
-			std::streampos len_pos = f.tellp();
-			f.write((char*)&len, sizeof(u32));
-
-			std::streampos start = f.tellp();
-			m.type->serialize(f, (char*)obj + m.offset);
-			std::streampos end = f.tellp();
-
-			len = (u32)(end - start);
-			f.seekp(len_pos);
-			f.write((char*)&len, sizeof(u32));
-			f.seekp(end);
-		}
-	}
-
-	void TypeDescriptor_VkMod_Struct::deserialize(std::ifstream& f, void* obj)
-	{
-		for (const Member& m : members)
-		{
-			if (!(m.flags & FLAG_VKMOD_SETTING))
-				m.type->deserialize(f, (char*)obj + m.offset);
-		}
-
-		//older files have no settings: they keep the defaults the constructor set
-		if (load_version < 1)
-			return;
-
-		u32 n_settings = 0;
-		f.read((char*)&n_settings, sizeof(u32));
-
-		for (u32 i = 0; i < n_settings && f.good(); i++)
-		{
-			std::string setting_name;
-			std::getline(f, setting_name, '\0');
-
-			u32 len = 0;
-			f.read((char*)&len, sizeof(u32));
-			std::streampos end = f.tellg() + (std::streamoff)len;
-
-			const Member* found = NULL;
-			for (const Member& m : members)
-			{
-				if ((m.flags & FLAG_VKMOD_SETTING) && setting_name == m.name)
-				{
-					found = &m;
-					break;
-				}
-			}
-
-			if (!found)
-				cout << name << ": skipping unknown saved setting " << setting_name << "\n";
-			else
-			{
-				found->type->deserialize(f, (char*)obj + found->offset);
-
-				if (f.tellg() != end)
-					cout << name << ": saved setting " << setting_name << " didn't match its type's size (type changed?)\n";
-			}
-
-			//always resync on the recorded length, whatever was (or wasn't) read
-			f.seekg(end);
-		}
-	}
-
-	bool is_input_member(const Member& m)
-	{
-		const TypeDescriptor_Struct* st = dynamic_cast<const TypeDescriptor_Struct*>(m.type);
-		return st && st->inherited_type == &input_type::Reflection;
-	}
-
-	bool is_output_member(const Member& m)
-	{
-		const TypeDescriptor_Struct* st = dynamic_cast<const TypeDescriptor_Struct*>(m.type);
-		return st && st->inherited_type == &output_type::Reflection;
 	}
 }
 
@@ -1645,6 +1302,6 @@ REFLECT_VKMOD_BEGIN(Vulkan_Module)
 	REFLECT_STRUCT_MEMBER_FLAG(FLAG_HIDDEN)	//identity; ports refer to it
 REFLECT_STRUCT3_END()
 
-REFLECT_VK_WORKFLOW_BEGIN(Vulkan_Workflow)
+REFLECT_GRAPH_BEGIN(Vulkan_Workflow)
 	REFLECT_STRUCT_MEMBER(items) //tkt_owning_set::items; was "Modules" (same file format)
 REFLECT_STRUCT_END()

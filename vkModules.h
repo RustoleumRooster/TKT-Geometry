@@ -16,7 +16,7 @@
 #include "vkComputePipeline.h"
 #include "reflect_custom_types.h"
 #include <fstream>
-#include "tkt_set.h"
+#include "tkt_graph.h"
 #include "tkt_reflection_factory.h"
 #include "gpu_triangle_lists.h"
 
@@ -37,62 +37,26 @@ class Light_System_Base;
 class CachedText;
 class AGG_TT_Font;
 
-namespace reflect 
+//================================================================
+// The lightmap workflow: a tkt_graph (tkt_graph.h) of Vulkan_Modules.
+//
+// Ports are vk_input<TY> / vk_output<TY>, carrying a GPU resource TY. A
+// workflow runs once, as dataflow: a module runs when all its inputs are
+// ready, then hands its outputs on (vk_output::signal / push). Resources
+// are destroyed once every consumer has used them (vkMemoryResource).
+//
+
+namespace reflect
 {
-
-	struct input_type;
-	struct output_type;
-
-	struct TypeDescriptor_VkWorkflow_Struct : TypeDescriptor_Struct
+	struct TypeDescriptor_VkMod_Struct : TypeDescriptor_GraphNode_Struct
 	{
-		bool placeable;
-		//Reflected_SceneNode* (*create_func)(USceneNode* parent, geometry_scene*, irr::scene::ISceneManager* smgr, int id, const irr::core::vector3df& pos);
-		TypeDescriptor_VkWorkflow_Struct(void (*init)(TypeDescriptor_Struct*))
-			: TypeDescriptor_Struct(init)
-		{}
-
-		virtual void serialize(std::ofstream& f, const void* obj) override;
-		// {
-		//		TypeDescriptor_Struct::serialize(f, obj);
-		//}
-
-		virtual void deserialize(std::ifstream& f, void* obj) override;
-		//{
-		//	TypeDescriptor_Struct::deserialize(f, obj);
-		//}
-
-
-	};
-
-	struct TypeDescriptor_VkMod_Struct : TypeDescriptor_Struct
-	{
-		bool placeable;
-		//Reflected_SceneNode* (*create_func)(USceneNode* parent, geometry_scene*, irr::scene::ISceneManager* smgr, int id, const irr::core::vector3df& pos);
-		TypeDescriptor_VkMod_Struct(void (*init)(TypeDescriptor_Struct*));
+		TypeDescriptor_VkMod_Struct(void (*init)(TypeDescriptor_Struct*)); //registers with Vulkan_Module::factory
 		Vulkan_Module* (*getNew)();
-		int flags;
 
+		//graph view (LightSystemTool.cpp)
 		gui::IGUIElement* get_gui_element(System_GUI_Element* system, Light_System_Base* base, gui::IGUIEnvironment* environment, s32 id, core::rect<s32> rectangle, void* obj);
 		int addComponents(Light_System_Base*, gui::IGUIEnvironment*, gui::IGUIElement*, CachedText&, vector2di, void* obj);
-		int calculate_height();
-		input_type* get_input0(void* obj);
-		output_type* get_output0(void* obj);
-
-		//Members are written in order, except settings (REFLECT_VKMOD_SETTING), which follow
-		//as a block of (name, byte length, value). Settings are matched by name on load, so a
-		//module can gain, lose or reorder settings without breaking saved workflows.
-		virtual void serialize(std::ofstream& f, const void* obj) override;
-		virtual void deserialize(std::ifstream& f, void* obj) override;
-
-		//workflow file version being read, set by Vulkan_Workflow::load.
-		//0 = files from before settings existed (no settings blocks)
-		static int load_version;
 	};
-
-	//true if the member is a port. Members can be any reflected type (settings are
-	//primitives), so check the descriptor's kind before reading inherited_type
-	bool is_input_member(const Member& m);
-	bool is_output_member(const Member& m);
 
 	using TypeDescriptor_VkMod_Reference = TypeDescriptor_Typeless_Reference<Vulkan_Module>;
 
@@ -121,34 +85,10 @@ namespace reflect
 			((reflect::TypeDescriptor_VkMod_Struct*)typeDesc)->getNew = type::getNew;
 
 
-//a module setting, editable in the module properties widget and saved with the workflow
-#define REFLECT_VKMOD_SETTING(name, display_name) \
-			REFLECT_STRUCT_MEMBER(name) \
-			REFLECT_STRUCT_MEMBER_FLAG(FLAG_VKMOD_SETTING) \
-			REFLECT_STRUCT_MEMBER_ALIAS(display_name)
+//Module settings use REFLECT_GRAPH_SETTING, module type flags REFLECT_GRAPH_FLAG (tkt_graph.h)
 
-#define REFLECT_VKMOD_FLAG(f) \
-			((reflect::TypeDescriptor_VkMod_Struct*)typeDesc)->flags |= f;
-
-#define REFLECT3() \
-        virtual reflect::TypeDescriptor_Struct* GetDynamicReflection(); \
-        friend struct reflect::DefaultResolver; \
-        static reflect::TypeDescriptor_Struct Reflection; \
-        static void initReflection(reflect::TypeDescriptor_Struct*); \
-
-#define REFLECT_STRUCT3_BEGIN(type) \
-        reflect::TypeDescriptor_Struct type::Reflection{type::initReflection}; \
-        reflect::TypeDescriptor_Struct* type::GetDynamicReflection() {\
-            return &type::Reflection;\
-            }\
-        void type::initReflection(reflect::TypeDescriptor_Struct* typeDesc) { \
-            using T = type; \
-            typeDesc->name = #type; \
-            typeDesc->size = sizeof(T); \
-            typeDesc->inherited_type = NULL; \
-            typeDesc->name_func = NULL; \
-            typeDesc->alias = typeDesc->name;\
-
+//name0 (an input) forwards its resource to name1 (an output): the module writes the resource
+//in place and passes it on, so its consumers downstream of name1 keep it alive (vkMemoryResource)
 #define REFLECT_STRUCT_MEMBER_FORWARD(name0,name1) \
 		int a = offsetof(T,name0);int b = offsetof(T,name1);\
         for(int i=0;i<typeDesc->members.size();i++) {\
@@ -162,32 +102,8 @@ namespace reflect
 			}\
 		}
 
-#define REFLECT_STRUCT3_END() \
-		}
-
 #define REFLECT_VKMOD_END() \
 		}
-
-#define REFLECT_VK_WORKFLOW() \
-        virtual reflect::TypeDescriptor_Struct* GetDynamicReflection(); \
-        friend struct reflect::DefaultResolver; \
-        static reflect::TypeDescriptor_VkWorkflow_Struct Reflection; \
-        static void initReflection(reflect::TypeDescriptor_Struct*); 
-
-#define REFLECT_VK_WORKFLOW_BEGIN(type) \
-        reflect::TypeDescriptor_VkWorkflow_Struct type::Reflection{type::initReflection}; \
-        reflect::TypeDescriptor_Struct* type::GetDynamicReflection() {\
-            return &type::Reflection;\
-            }\
-        void type::initReflection(reflect::TypeDescriptor_Struct* typeDesc) { \
-            using T = type; \
-            typeDesc->name = #type; \
-            typeDesc->size = sizeof(T); \
-            typeDesc->inherited_type = NULL; \
-            typeDesc->name_func = NULL; \
-            typeDesc->alias = typeDesc->name;
-
-	#define REFLECT_VKMOD_FLAG_TRANSITION_MODULE	2
 
 	//========================================================================================
 	//  FACTORY CLASS
@@ -314,140 +230,76 @@ struct vkMultiImageResource : public vkMemoryResource
 
 class Vulkan_Module;
 
-class Hookup_GUI_Element;
-
 namespace reflect
 {
+	//==========================================
+	// Vulkan dataflow ports
+	//
+	// Run state on top of the generic ports (tkt_graph.h). Only vk modules have these,
+	// and their owner is always a Vulkan_Module.
+	//
 
-	template <typename TY> struct input;
-	template <typename TY> struct output;
-
-	template <typename TY>
-	void connect(input<TY>* in, output<TY>* out);
-
-	struct inout_gui_type
+	struct vk_input_base : public input_type
 	{
-		Hookup_GUI_Element* m_gui_element = NULL;
-	};
-
-	struct output_type;
-
-	enum {
-		INPUT_NOT_CONNECTED,
-		INPUT_WAITING,
-		INPUT_FINISHED
-	};
-
-	struct input_type : public inout_gui_type
-	{
-		//u64 my_uid = 0;
-		
-		u64 input_uid = 0;
-		std::string input_member;
-
 		//not reflected
-		//
+		output_type* forward_output = NULL;	//REFLECT_STRUCT_MEMBER_FORWARD
+		bool ready = false;					//the source module has run and handed over its resource
 
-		Vulkan_Module* owner = NULL;
-		output_type* src_output = NULL;		
-		output_type* forward_output = NULL;	
-		bool ready = false;				
-		int status = INPUT_NOT_CONNECTED;
-
-		u64 forward_uid = 0;
-
-		//the resource struct this port carries (e.g. &vkMultiImageResource::Reflection);
-		//ports only connect when these match, or a transition module can bridge them
-		virtual const reflect::TypeDescriptor_Struct* resource_type() const { return NULL; }
-
-		REFLECT3()
+		Vulkan_Module* owner_module() const;
 	};
 
-	struct output_type : public inout_gui_type
+	struct vk_output_base : public output_type
 	{
-		//u64 my_uid = 0;
-		std::vector<u64> output_uids;
-		std::vector<std::string> output_member;
-
 		//not reflected
-		//
+		bool ready = false;					//set by the module once its resource is valid
+
 		virtual void consume(input_type*) = 0;
-		Vulkan_Module* owner = NULL;
-		std::vector<input_type*> dest_inputs;	
-		bool ready = false;						
-
 		virtual void signal() = 0;
 		virtual void push() = 0;
-
-		virtual const reflect::TypeDescriptor_Struct* resource_type() const { return NULL; }
-
-		REFLECT3()
 	};
 
 	template <typename TY>
-	struct input : public input_type
+	struct vk_input : public vk_input_base
 	{
-		input() {}
+		vk_input() {}
 
 		u64 old_uid;	//not reflected
 		TY* X = NULL;			//not reflected
 
-		//virtual bool load() override;
+		virtual const reflect::TypeDescriptor_Struct* port_type() const override { return &TY::Reflection; }
 
-		virtual const reflect::TypeDescriptor_Struct* resource_type() const override { return &TY::Reflection; }
-
-		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &input<TY>::Reflection; }
+		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &vk_input<TY>::Reflection; }
 		REFLECT_CUSTOM_STRUCT()
 	};
 
 	template <typename TY>
-	struct output : public output_type
+	struct vk_output : public vk_output_base
 	{
-		output() {}
+		vk_output() {}
 
 		virtual void consume(input_type*);
 
 		std::vector<u64> old_uids;	//not reflected
-		TY* X = NULL;						
+		TY* X = NULL;
 
 		virtual void signal() override;
 		virtual void push() override;
 
-		virtual const reflect::TypeDescriptor_Struct* resource_type() const override { return &TY::Reflection; }
+		virtual const reflect::TypeDescriptor_Struct* port_type() const override { return &TY::Reflection; }
 
-		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &output<TY>::Reflection; }
+		virtual reflect::TypeDescriptor_Struct* GetDynamicReflection() { return &vk_output<TY>::Reflection; }
 		REFLECT_CUSTOM_STRUCT()
 	};
 
-
-	void connect(output<vkImageArrayResource>* in, input<vkMultiImageResource>* out);
-	void connect(output<vkMultiImageResource>* in, input<vkImageArrayResource>* out);
-
-	//Port wiring. A connection lives in both ports and must stay in step:
-	//	output: dest_inputs[i] / output_uids[i] / output_member[i]  (parallel; uids + members are saved)
-	//	input:  src_output, input_uid, input_member, status
-	//Ports need their owner set (Vulkan_Module::set_ptrs, called by module constructors).
-
-	//Connects out -> in. An input has one source, so in's old connection is dropped first;
-	//an output can feed any number of inputs. Refuses (returns false) when either port has no
-	//owner, both are on the same module, or the resource types differ. No cycle check: see
-	//Vulkan_Workflow::connect for the editor-level checks.
-	bool connect_ports(output_type* out, input_type* in);
-
-	//drops in's connection, if it has one
-	void disconnect_port(input_type* in);
-
-	//drops every connection from out
-	void disconnect_output(output_type* out);
-
+	//for building workflows in code; the editor goes through Vulkan_Workflow::connect
 	template <typename TY>
-	void connect( output<TY>* out, input<TY>* in)
+	void connect(vk_output<TY>* out, vk_input<TY>* in)
 	{
 		connect_ports(out, in);
 	}
 
 	template <typename TY>
-	void output<TY>::consume(input_type* in)
+	void vk_output<TY>::consume(input_type* in)
 	{
 		X->consume(in);
 	}
@@ -455,27 +307,27 @@ namespace reflect
 	//hand X to every connected input; signal() also lets each destination module run.
 	//dest_inputs holds the live connections (input owners are set by set_ptrs), so no uid lookup
 	template <typename TY>
-	void output<TY>::push()
+	void vk_output<TY>::push()
 	{
 		for (input_type* dest : this->dest_inputs)
 		{
-			input<TY>* in = (input<TY>*)dest;
+			vk_input<TY>* in = (vk_input<TY>*)dest;
 			in->X = this->X;
 			in->ready = true;
 		}
 	}
 
 	template <typename TY>
-	void output<TY>::signal()
+	void vk_output<TY>::signal()
 	{
 		for (input_type* dest : this->dest_inputs)
 		{
-			input<TY>* in = (input<TY>*)dest;
+			vk_input<TY>* in = (vk_input<TY>*)dest;
 			in->X = this->X;
 			in->ready = true;
 
 			if (in->owner)
-				in->owner->signaled();
+				in->owner_module()->signaled();
 		}
 	}
 }
@@ -568,7 +420,7 @@ enum
 //owning slot in Vulkan_Workflow::items (serialized via TypeDescriptor_VkMod_Reference)
 using VkMod_Reference = tkt_owned<Vulkan_Module>;
 
-class Vulkan_Module
+class Vulkan_Module : public tkt_graph_node
 {
 public:
 
@@ -584,9 +436,9 @@ public:
 	bool all_resources_ready();
 	bool signaled();
 	void run_and_push();
-	void set_ptrs();
 
-	reflect::input_type* get_input_by_name(std::string);
+	//port owners (set_port_owners) plus forwarded outputs; module constructors call it
+	void set_ptrs();
 
 	Vulkan_App* vulkan = NULL;
 	MyDevice* m_device = NULL;
@@ -597,13 +449,6 @@ public:
 	MyDescriptorSetLayout* descriptorSetLayout = NULL;
 	ComputePipeline* pipeline = NULL;
 
-	u64 m_uid;
-	u64 UID() const { return m_uid; }
-
-	//called by the properties editor around edits (tkt_properties_base)
-	virtual void preEdit() {}
-	virtual void postEdit() {}
-
 	//Raytracing workload, filled in by modules that trace rays (estimated on the CPU, see count_texels)
 	u64 texels_shaded = 0;
 	u64 rays_traced = 0;
@@ -613,10 +458,13 @@ public:
 
 	static reflect::Vulkan_Reflection_Factory factory;
 
-	reflect::vector2i pos{ 0,0 };
-
 	REFLECT_VKMOD()
 };
+
+inline Vulkan_Module* reflect::vk_input_base::owner_module() const
+{
+	return static_cast<Vulkan_Module*>(owner);
+}
 
 class Geometry_Module;
 
@@ -680,8 +528,9 @@ Vulkan_Module* Vulkan_App::create_module()
 	return module;
 }
 
-//owns its modules (tkt_owning_set::items, the reflected/serialized list)
-class Vulkan_Workflow : public tkt_owning_set<Vulkan_Module>
+//The lightmap workflow. Connection editing, saving and loading come from tkt_graph;
+//this adds running it and the image-layout transition modules
+class Vulkan_Workflow : public tkt_graph<Vulkan_Module>
 {
 public:
 	Download_Textures_Module* texture_module = NULL; //not reflected, not owned (it's in items)
@@ -689,41 +538,23 @@ public:
 	void make_default_workflow();
 	void initialize_and_run(Vulkan_App* vulkan);
 
-	bool save(const std::string& fname);
-	bool load(const std::string& fname); //replaces any modules already in the workflow
-	bool clone_from(Vulkan_Workflow* src); //fresh copy for running; a run mutates module state
+	//clone_from (tkt_graph) makes a fresh copy for running; a run mutates module state
 
-	//==========================================
-	// Editing connections (node graph editor)
-	//
-	// Transition modules (REFLECT_VKMOD_FLAG_TRANSITION_MODULE) are hidden in the graph view:
-	// connect() adds one when the port types differ but can be bridged, and disconnect() /
-	// remove_module() delete any that are left with nothing to bridge.
+	//"TKTVKWF"
+	//	version 1: module settings blocks (TypeDescriptor_GraphNode_Struct::serialize)
+	const char* file_magic() const override;
+	u32 file_version() const override { return 1; }
+	bool version_has_settings(u32 version) const override { return version >= 1; }
 
-	//NULL if out -> in is allowed, otherwise the reason it isn't
-	const char* check_connection(reflect::output_type* out, reflect::input_type* in);
-
-	//replaces in's current connection; false (and prints why) if check_connection refuses
-	bool connect(reflect::output_type* out, reflect::input_type* in);
-
-	//drops in's connection, and the transition module it went through, if any
-	void disconnect(reflect::input_type* in);
-
-	//drops every connection from out, removing transition modules it fed
-	void disconnect_output(reflect::output_type* out);
-
-	//drops every connection to and from mod
-	void disconnect_all(Vulkan_Module* mod);
-
-	//removes and deletes mod, plus transition modules that only served it
-	bool remove_module(Vulkan_Module* mod);
-
-	bool contains(Vulkan_Module* mod) const;
-	static bool is_transition_module(Vulkan_Module* mod);
-
+	void onLoaded() override;
 	void onItemRemoved(Vulkan_Module* mod) override;
 
-	REFLECT_VK_WORKFLOW()
+	REFLECT_GRAPH()
+
+protected:
+	//multi-image <-> image-array
+	bool can_bridge(reflect::output_type* out, reflect::input_type* in) const override;
+	Vulkan_Module* make_transition_node(reflect::output_type* out, reflect::input_type* in) override;
 };
 
 

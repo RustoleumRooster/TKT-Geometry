@@ -231,6 +231,7 @@
     <ClCompile Include="vkDescriptors.cpp" />
     <ClCompile Include="vkDevice.cpp" />
     <ClCompile Include="vkModel.cpp" />
+    <ClCompile Include="tkt_graph.cpp" />
     <ClCompile Include="vkRoutines.cpp" />
     <ClCompile Include="vkSunlightModule.cpp" />
     <ClCompile Include="vkTextures.cpp" />
@@ -258,6 +259,7 @@
     <ClInclude Include="LightSystemTool.h" />
     <ClInclude Include="tkt_properties.h" />
     <ClInclude Include="tkt_reflection_factory.h" />
+    <ClInclude Include="tkt_graph.h" />
     <ClInclude Include="tkt_set.h" />
     <ClInclude Include="gpu_triangle_lists.h" />
     <ClInclude Include="vkAreaLightModule.h" />

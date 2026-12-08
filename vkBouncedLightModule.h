@@ -66,16 +66,16 @@ public:
 
 	vkUniformBufferResource ubo;
 
-	reflect::input<vkBufferResource> vertices;
-	reflect::input<vkBufferResource> indices;
-	reflect::input<vkBufferResource> lm_uvs;
-	reflect::input<vkBufferResource> bvh_nodes;
-	reflect::input<vkBufferResource> edges;
-	reflect::input<vkBufferResource> scratchpad;
-	reflect::input<vkBufferResource> area_lights;
+	reflect::vk_input<vkBufferResource> vertices;
+	reflect::vk_input<vkBufferResource> indices;
+	reflect::vk_input<vkBufferResource> lm_uvs;
+	reflect::vk_input<vkBufferResource> bvh_nodes;
+	reflect::vk_input<vkBufferResource> edges;
+	reflect::vk_input<vkBufferResource> scratchpad;
+	reflect::vk_input<vkBufferResource> area_lights;
 
-	reflect::input<vkImageArrayResource> images_in;
-	reflect::output<vkImageArrayResource> images_out;
+	reflect::vk_input<vkImageArrayResource> images_in;
+	reflect::vk_output<vkImageArrayResource> images_out;
 
 	Triangle_Transformer* triangle_trans = NULL;
 

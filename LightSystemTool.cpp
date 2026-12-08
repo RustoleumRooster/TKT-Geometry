@@ -275,62 +275,6 @@ void Hookup_GUI_Element::move(vector2di d)
 // Vulkan Module
 //
 
-int reflect::TypeDescriptor_VkMod_Struct::calculate_height()
-{
-    int h = 8;
-    int n_inputs = 0;
-
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_input_member(m))
-        {
-        h += 20;
-        n_inputs++;
-        }
-    }
-
-    if(n_inputs > 0)
-        h += 8;
-
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_output_member(m))
-        {
-            h += 20;
-        }
-    }
-
-    h += 2;
-
-    return h;
-}
-
-reflect::input_type* reflect::TypeDescriptor_VkMod_Struct::get_input0(void* obj)
-{
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_input_member(m))
-        {
-            return (reflect::input_type*)m.get(obj);
-        }
-    }
-
-    return nullptr;
-}
-
-reflect::output_type* reflect::TypeDescriptor_VkMod_Struct::get_output0(void* obj)
-{
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_output_member(m))
-        {
-            return (reflect::output_type*)m.get(obj);
-        }
-    }
-
-    return nullptr;
-}
-
 int reflect::TypeDescriptor_VkMod_Struct::addComponents(Light_System_Base* base, gui::IGUIEnvironment* env, IGUIElement* module_base_element, CachedText& cache, vector2di module_pos, void* obj)
 {
     dimension2di size{ 128,0 };
@@ -923,7 +867,7 @@ void Light_System_Base::refresh_panel_view()
             {
                 reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
                 
-                if (!(tD->flags & REFLECT_VKMOD_FLAG_TRANSITION_MODULE))
+                if (!mod->is_transition_node())
                 {
                     Module_GUI_Element* element = (Module_GUI_Element*)tD->get_gui_element(system_element, this, env, -1, recti(position2di{ 16,16 }, dimension2du{ 128,128 }), mod);
 
@@ -938,7 +882,7 @@ void Light_System_Base::refresh_panel_view()
                 reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
                 
                 //normal connections
-                if (!(tD->flags & REFLECT_VKMOD_FLAG_TRANSITION_MODULE))
+                if (!mod->is_transition_node())
                 {
                     for (reflect::Member& m : tD->members)
                     {
@@ -988,8 +932,7 @@ void Light_System_Base::auto_layout_modules()
         return;
 
     auto is_transition = [](Vulkan_Module* mod) {
-        reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
-        return (tD->flags & REFLECT_VKMOD_FLAG_TRANSITION_MODULE) != 0;
+        return mod->is_transition_node();
     };
 
     std::vector<Vulkan_Module*> visible;

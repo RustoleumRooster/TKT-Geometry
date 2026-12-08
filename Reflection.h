@@ -173,7 +173,7 @@ struct EmptyStruct
 #define FLAG_NON_COLLAPSABLE 2
 #define FLAG_UINT_WIDGET_POWER2 4
 #define FLAG_HIDDEN 8               //never shown in editor forms (still serialized)
-#define FLAG_VKMOD_SETTING 16       //vk module setting: saved by name, see TypeDescriptor_VkMod_Struct
+#define FLAG_GRAPH_SETTING 16       //graph node setting: saved by name, see TypeDescriptor_GraphNode_Struct (tkt_graph.h)
 
 struct Member {
 
@@ -490,6 +490,29 @@ struct TypeDescriptor_Struct : TypeDescriptor {
 #define REFLECT_STRUCT_END() \
     }
     //}; \
+
+//REFLECT() plus a virtual GetDynamicReflection(), for polymorphic structs
+#define REFLECT3() \
+        virtual reflect::TypeDescriptor_Struct* GetDynamicReflection(); \
+        friend struct reflect::DefaultResolver; \
+        static reflect::TypeDescriptor_Struct Reflection; \
+        static void initReflection(reflect::TypeDescriptor_Struct*); \
+
+#define REFLECT_STRUCT3_BEGIN(type) \
+        reflect::TypeDescriptor_Struct type::Reflection{type::initReflection}; \
+        reflect::TypeDescriptor_Struct* type::GetDynamicReflection() {\
+            return &type::Reflection;\
+            }\
+        void type::initReflection(reflect::TypeDescriptor_Struct* typeDesc) { \
+            using T = type; \
+            typeDesc->name = #type; \
+            typeDesc->size = sizeof(T); \
+            typeDesc->inherited_type = NULL; \
+            typeDesc->name_func = NULL; \
+            typeDesc->alias = typeDesc->name;\
+
+#define REFLECT_STRUCT3_END() \
+		}
 
 
 //=========================
