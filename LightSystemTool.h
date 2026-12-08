@@ -4,6 +4,7 @@
 #define _LIGHT_SYSTEM_TOOL_H_
 
 #include <string>
+#include <unordered_map>
 #include "GUI_tools.h"
 #include "CameraPanel.h"
 #include "fonts.h"
@@ -11,10 +12,12 @@
 class CameraQuad;
 class LM_Viewer_Window;
 class Light_System_Base;
-class Vulkan_Module;
 class Module_GUI_Element;
 class Vulkan_Workflow;
 class VkModule_Properties_Base;
+class tkt_graph_node;
+class tkt_graph_presenter;
+class Vulkan_Workflow_Presenter;
 
 class System_GUI_Element : public gui::IGUIElement
 {
@@ -59,13 +62,12 @@ public:
     bool bDragging = false;
     bool bMouseDown = false;
     bool bShiftClick = false;
-    Vulkan_Module* m_module = NULL;
+    tkt_graph_node* m_node = NULL;
     Light_System_Base* my_base;
-    int module_index = 0;
+    int module_index = 0;   //index into the cached text positions
 };
 namespace reflect
 {
-    struct inout_gui_type;
     struct input_type;
     struct output_type;
 }
@@ -75,15 +77,14 @@ public:
     //! constructor
     Hookup_GUI_Element(Light_System_Base* base, gui::IGUIEnvironment* environment, IGUIElement* parent, s32 id, core::rect<s32> rectangle);
 
-    Vulkan_Module* m_module = NULL;
-    reflect::inout_gui_type* m_inout = NULL;    //a reflect::input_type if is_input, else a reflect::output_type
+    tkt_graph_node* m_node = NULL;
+    reflect::input_type* m_input = NULL;    //exactly one of these is set
+    reflect::output_type* m_output = NULL;
     bool is_input = false;
     Light_System_Base* my_base;
-    int module_index = 0;
-    int member_idx = 0;
 
-    reflect::input_type* get_input();   //NULL for an output
-    reflect::output_type* get_output(); //NULL for an input
+    reflect::input_type* get_input() { return m_input; }     //NULL for an output
+    reflect::output_type* get_output() { return m_output; }  //NULL for an input
 
     virtual void draw();
     //virtual void move(vector2di d) override;
@@ -272,11 +273,38 @@ public:
 
     std::vector<std::pair<Hookup_GUI_Element*, Hookup_GUI_Element*>> gui_connections;
 
+    //==========================================
+    // Graph view
+    //
+    // The view only talks to the graph through the presenter (tkt_graph_presenter.h):
+    // which nodes / ports / wires to show, edits, selection.
+    //
+
+    //NULL when there's no graph to show
+    tkt_graph_presenter* graph();
+
+    //height of a node's body: its visible ports
+    int node_body_height(tkt_graph_node* node);
+
+    //a node's box and title, with its port elements (add_port_elements)
+    Module_GUI_Element* build_node_element(System_GUI_Element* system, tkt_graph_node* node);
+
+    //a hookup per visible port, plus the port labels in cache; returns the body height
+    int add_port_elements(gui::IGUIElement* node_base, CachedText& cache, vector2di node_pos, tkt_graph_node* node);
+
+    //the hookup element showing each visible port (key: the input_type / output_type)
+    std::unordered_map<const void*, Hookup_GUI_Element*> port_elements;
+
+    //forgets every graph element (they've been, or are about to be, destroyed)
+    void clear_graph_elements();
+
     Vulkan_Workflow* workflow = NULL; //not owned: the current scene's (geometry_scene::get_lightmap_workflow)
+    Vulkan_Workflow_Presenter* presenter = NULL;  //owned; presents workflow
+    void set_workflow(Vulkan_Workflow* wf);
 
     //edits the workflow's selected modules; its widget sits below the Lighting options
     VkModule_Properties_Base* module_properties = NULL;
-    bool isModuleSelected(Vulkan_Module* mod);
+    bool isNodeSelected(tkt_graph_node* node);
 
     int selection = -1;
 

@@ -32,16 +32,10 @@
 //
 
 class tkt_graph_node;
-class Hookup_GUI_Element;
 
 namespace reflect
 {
 	struct output_type;
-
-	struct inout_gui_type
-	{
-		Hookup_GUI_Element* m_gui_element = NULL;
-	};
 
 	//Port wiring. A connection lives in both ports and must stay in step:
 	//	output: dest_inputs[i] / output_uids[i] / output_member[i]  (parallel; uids + members are saved)
@@ -52,7 +46,7 @@ namespace reflect
 	//and INHERIT_FROM(reflect::input_type) (or output_type); that's how is_input_member and
 	//is_output_member recognise them.
 
-	struct input_type : public inout_gui_type
+	struct input_type
 	{
 		irr::u64 input_uid = 0;
 		std::string input_member;
@@ -72,7 +66,7 @@ namespace reflect
 		REFLECT3()
 	};
 
-	struct output_type : public inout_gui_type
+	struct output_type
 	{
 		std::vector<irr::u64> output_uids;
 		std::vector<std::string> output_member;
@@ -124,9 +118,6 @@ namespace reflect
 
 		input_type* get_input0(void* obj);
 		output_type* get_output0(void* obj);
-
-		//height of the node's body in the graph view
-		int calculate_height();
 
 		//Members are written in order, except settings (REFLECT_GRAPH_SETTING), which follow
 		//as a block of (name, byte length, value). Settings are matched by name on load, so a

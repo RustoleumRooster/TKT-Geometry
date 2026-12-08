@@ -153,34 +153,6 @@ namespace reflect
 		return nullptr;
 	}
 
-	int TypeDescriptor_GraphNode_Struct::calculate_height()
-	{
-		int h = 8;
-		int n_inputs = 0;
-
-		for (Member& m : members)
-		{
-			if (is_input_member(m))
-			{
-				h += 20;
-				n_inputs++;
-			}
-		}
-
-		if (n_inputs > 0)
-			h += 8;
-
-		for (Member& m : members)
-		{
-			if (is_output_member(m))
-				h += 20;
-		}
-
-		h += 2;
-
-		return h;
-	}
-
 	void TypeDescriptor_GraphNode_Struct::serialize(std::ofstream& f, const void* obj)
 	{
 		//everything but settings, in order (the original format)

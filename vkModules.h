@@ -17,6 +17,7 @@
 #include "reflect_custom_types.h"
 #include <fstream>
 #include "tkt_graph.h"
+#include "tkt_graph_presenter.h"
 #include "tkt_reflection_factory.h"
 #include "gpu_triangle_lists.h"
 
@@ -30,12 +31,6 @@ class Vulkan_Module;
 
 void Lightmap_Routine(geometry_scene*, Lightmap_Configuration*, std::vector<irr::video::ITexture*>&, Lightmap_Configuration*);
 
-
-class Module_GUI_Element;
-class System_GUI_Element;
-class Light_System_Base;
-class CachedText;
-class AGG_TT_Font;
 
 //================================================================
 // The lightmap workflow: a tkt_graph (tkt_graph.h) of Vulkan_Modules.
@@ -52,10 +47,6 @@ namespace reflect
 	{
 		TypeDescriptor_VkMod_Struct(void (*init)(TypeDescriptor_Struct*)); //registers with Vulkan_Module::factory
 		Vulkan_Module* (*getNew)();
-
-		//graph view (LightSystemTool.cpp)
-		gui::IGUIElement* get_gui_element(System_GUI_Element* system, Light_System_Base* base, gui::IGUIEnvironment* environment, s32 id, core::rect<s32> rectangle, void* obj);
-		int addComponents(Light_System_Base*, gui::IGUIEnvironment*, gui::IGUIElement*, CachedText&, vector2di, void* obj);
 	};
 
 	using TypeDescriptor_VkMod_Reference = TypeDescriptor_Typeless_Reference<Vulkan_Module>;
@@ -555,6 +546,12 @@ protected:
 	//multi-image <-> image-array
 	bool can_bridge(reflect::output_type* out, reflect::input_type* in) const override;
 	Vulkan_Module* make_transition_node(reflect::output_type* out, reflect::input_type* in) override;
+};
+
+//What the graph view shows of a Vulkan_Workflow (tkt_graph_presenter.h). The defaults so far:
+//transition modules are hidden and wires drawn through them
+class Vulkan_Workflow_Presenter : public tkt_graph_presenter_for<Vulkan_Module>
+{
 };
 
 

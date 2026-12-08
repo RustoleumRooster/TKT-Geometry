@@ -86,9 +86,9 @@ bool Module_GUI_Element::OnEvent(const SEvent& event)
                 bShiftClick = event.MouseInput.Shift;
                 left_click();
             }
-            else if (bDragging && my_base->workflow && my_base->isModuleSelected(m_module))
+            else if (bDragging && my_base->graph())
             {
-                my_base->workflow->notifyItemsChanged();   //pos changed: the properties panel re-reads it
+                my_base->graph()->node_moved(m_node);
             }
             bDragging = false;
             return true;
@@ -125,17 +125,14 @@ void Module_GUI_Element::resize(core::dimension2di nsize)
     this->updateAbsolutePosition();
 }
 
-//select this module in the workflow; shift toggles it in the current selection
+//select this node; shift toggles it in the current selection
 void Module_GUI_Element::left_click()
 {
-    Vulkan_Workflow* wf = my_base->workflow;
-    if (!wf || !m_module)
+    tkt_graph_presenter* gp = my_base->graph();
+    if (!gp || !m_node)
         return;
 
-    if (bShiftClick)
-        wf->setSelected_ShiftAdd(m_module);
-    else
-        wf->setSelected(std::vector<Vulkan_Module*>{ m_module });
+    gp->select(m_node, bShiftClick);
 }
 
 void Module_GUI_Element::draw()
@@ -150,7 +147,7 @@ void Module_GUI_Element::draw()
        AbsoluteRect,
         &AbsoluteClippingRect);
 
-    if (my_base->isModuleSelected(m_module))
+    if (my_base->isNodeSelected(m_node))
     {
         //2px highlight border, inside the rect so it isn't clipped
         const video::SColor col(255, 230, 160, 60);
@@ -167,8 +164,8 @@ void Module_GUI_Element::draw()
 
 void Module_GUI_Element::move(vector2di d)
 {
-    m_module->pos.X += d.X;
-    m_module->pos.Y += d.Y;
+    m_node->pos.X += d.X;
+    m_node->pos.Y += d.Y;
 
     my_base->cached_texts[0]->pos[module_index] += d;
     my_base->cached_texts[1]->pos[module_index] += d;
@@ -209,16 +206,6 @@ void Hookup_GUI_Element::draw()
     }
 
     IGUIElement::draw();
-}
-
-reflect::input_type* Hookup_GUI_Element::get_input()
-{
-    return is_input ? static_cast<reflect::input_type*>(m_inout) : NULL;
-}
-
-reflect::output_type* Hookup_GUI_Element::get_output()
-{
-    return is_input ? NULL : static_cast<reflect::output_type*>(m_inout);
 }
 
 //Left press starts a connection drag (Light_System_Base::begin_port_drag). Irrlicht gives the
@@ -272,130 +259,151 @@ void Hookup_GUI_Element::move(vector2di d)
 */
 
 //======================================================
-// Vulkan Module
+// Graph view: node elements
+//
+// Built from what the presenter says to show; the graph's node types know
+// nothing about the view.
 //
 
-int reflect::TypeDescriptor_VkMod_Struct::addComponents(Light_System_Base* base, gui::IGUIEnvironment* env, IGUIElement* module_base_element, CachedText& cache, vector2di module_pos, void* obj)
+tkt_graph_presenter* Light_System_Base::graph()
 {
-    dimension2di size{ 128,0 };
+    return (presenter && presenter->has_graph()) ? presenter : NULL;
+}
+
+bool Light_System_Base::isNodeSelected(tkt_graph_node* node)
+{
+    tkt_graph_presenter* gp = graph();
+    return gp && node && gp->is_selected(node);
+}
+
+int Light_System_Base::node_body_height(tkt_graph_node* node)
+{
+    int n_inputs = 0;
+    int n_outputs = 0;
+
+    graph()->for_each_visible_port(node,
+        [&](reflect::input_type*, const reflect::Member&) { n_inputs++; },
+        [&](reflect::output_type*, const reflect::Member&) { n_outputs++; });
+
+    int h = 8 + 20 * n_inputs;
+    if (n_inputs > 0)
+        h += 8;
+    h += 20 * n_outputs;
+    h += 2;
+
+    return h;
+}
+
+int Light_System_Base::add_port_elements(IGUIElement* node_base, CachedText& cache, vector2di node_pos, tkt_graph_node* node)
+{
+    const int width = 128;
 
     int h = 8;
     int n_inputs = 0;
-    int idx = 0;
 
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_input_member(m))
+    //inputs down the left side
+    graph()->for_each_visible_port(node,
+        [&](reflect::input_type* in, const reflect::Member& m)
         {
-            reflect::input_type* in = (reflect::input_type*)m.get(obj);
-
-            std::string sname;
-
-            if (m.alias)
-                sname = m.alias;
-            else
-                sname = m.name;
+            std::string sname = graph()->port_label(node, m);
 
             position2di pos{ -18, h };
 
-            Hookup_GUI_Element* hookup = new Hookup_GUI_Element(base, env, module_base_element, -1, recti(pos + position2di{ 16,16 }, dimension2di{ 16,16 }));
-            hookup->member_idx = idx;
+            Hookup_GUI_Element* hookup = new Hookup_GUI_Element(this, env, node_base, -1, recti(pos + position2di{ 16,16 }, dimension2di{ 16,16 }));
             hookup->drop();
 
-            in->m_gui_element = hookup;
-            hookup->m_inout = in;
+            hookup->m_node = node;
+            hookup->m_input = in;
             hookup->is_input = true;
-            hookup->m_module = (Vulkan_Module*)obj;
-            
+            port_elements[in] = hookup;
+
             h += 20;
             n_inputs++;
 
-            base->font->getCachedText(cache, std::wstring(sname.begin(), sname.end()).c_str(), module_pos + position2di{ 0, h }, dimension2di{ 128,32 }, TKT_ALIGN_LEFT);
-        }
-        idx++;
-    }
+            font->getCachedText(cache, std::wstring(sname.begin(), sname.end()).c_str(), node_pos + position2di{ 0, h }, dimension2di{ 128,32 }, TKT_ALIGN_LEFT);
+        },
+        [](reflect::output_type*, const reflect::Member&) {});
 
     if (n_inputs > 0)
         h += 8;
 
-    idx = 0;
-    for (reflect::Member& m : this->members)
-    {
-        if (reflect::is_output_member(m))
+    //then outputs down the right side
+    graph()->for_each_visible_port(node,
+        [](reflect::input_type*, const reflect::Member&) {},
+        [&](reflect::output_type* out, const reflect::Member& m)
         {
-            reflect::output_type* out = (reflect::output_type*)m.get(obj);
+            std::string sname = graph()->port_label(node, m);
 
-            std::string sname;
+            position2di pos{ width + 2, h };
 
-            if (m.alias)
-                sname = m.alias;
-            else
-                sname = m.name;
-
-            //position2di pos{ -18, h };
-            position2di pos{ (int)size.Width + 2, h };
-
-            Hookup_GUI_Element* hookup = new Hookup_GUI_Element(base, env, module_base_element, -1, recti(pos + position2di{ 16,16 }, dimension2di{ 16,16 }));
-            hookup->member_idx = idx;
+            Hookup_GUI_Element* hookup = new Hookup_GUI_Element(this, env, node_base, -1, recti(pos + position2di{ 16,16 }, dimension2di{ 16,16 }));
             hookup->drop();
 
-            h += 20;
-            base->font->getCachedText(cache, std::wstring(sname.begin(), sname.end()).c_str(), module_pos + position2di{ 0, h }, dimension2di{ 128,32 }, TKT_ALIGN_RIGHT);
-
-            out->m_gui_element = hookup;
-            hookup->m_inout = out;
+            hookup->m_node = node;
+            hookup->m_output = out;
             hookup->is_input = false;
-            hookup->m_module = (Vulkan_Module*)obj;
-        }
-        idx++;
-    }
+            port_elements[out] = hookup;
+
+            h += 20;
+
+            font->getCachedText(cache, std::wstring(sname.begin(), sname.end()).c_str(), node_pos + position2di{ 0, h }, dimension2di{ 128,32 }, TKT_ALIGN_RIGHT);
+        });
 
     h += 2;
 
     return h;
 }
 
-IGUIElement* reflect::TypeDescriptor_VkMod_Struct::get_gui_element(System_GUI_Element* system, Light_System_Base* base, gui::IGUIEnvironment* env, s32 id, core::rect<s32> rectangle, void* obj)
+Module_GUI_Element* Light_System_Base::build_node_element(System_GUI_Element* system, tkt_graph_node* node)
 {
-    vector2di pos = vector2di{ ((Vulkan_Module*)obj)->pos };
+    vector2di pos = vector2di{ node->pos };
 
-    int h = calculate_height();
+    int h = node_body_height(node);
 
+    //the base holds the box and its hookups, with a 16px margin for the hookups that stick out
     recti r0{ recti(pos - position2di{16,16}, dimension2du{128,(u32)h} + dimension2du{32,32}) };
 
-    IGUIElement* module_base_element = new IGUIElement(EGUIET_ELEMENT, env, system, -1, r0);
-    module_base_element->drop();
+    IGUIElement* node_base = new IGUIElement(EGUIET_ELEMENT, env, system, -1, r0);
+    node_base->drop();
 
-    Module_GUI_Element* element = new Module_GUI_Element(base, env, module_base_element, -1, recti(position2di{ 16,16 }, dimension2du{ 128,128 }));
+    Module_GUI_Element* element = new Module_GUI_Element(this, env, node_base, -1, recti(position2di{ 16,16 }, dimension2du{ 128,128 }));
 
-    dimension2di size = dimension2di{ 128,128 };
-    std::string mod_name;
-
-    if (this->alias)
-        mod_name = this->alias;
-    else
-        mod_name = (this->name);
-
-    wstring wname = wstring(mod_name.begin(), mod_name.end());
+    std::string label = graph()->node_label(node);
+    wstring wname = wstring(label.begin(), label.end());
 
     CachedText cache0;
-    base->font->getCachedText(cache0, wname.c_str(), pos, dimension2di{ 128,32 }, TKT_ALIGN_LEFT);
+    font->getCachedText(cache0, wname.c_str(), pos, dimension2di{ 128,32 }, TKT_ALIGN_LEFT);
 
     CachedText cache1;
-    addComponents(base,env,module_base_element,cache1,pos,obj);
-    size.Height = h;
-    element->resize(size);
+    add_port_elements(node_base, cache1, pos, node);
+    element->resize(dimension2di{ 128, h });
 
-    base->cached_texts[0]->cache(cache0, position2di{ 0,-24 });
-    base->cached_texts[1]->cache(cache1, position2di{ 0,-24 });
+    cached_texts[0]->cache(cache0, position2di{ 0,-24 });
+    cached_texts[1]->cache(cache1, position2di{ 0,-24 });
 
     element->text = wname;
-    element->m_module = (Vulkan_Module*)obj;
+    element->m_node = node;
     element->drop();
 
     return element;
-    
 }
+
+void Light_System_Base::clear_graph_elements()
+{
+    gui_connections.clear();
+    port_elements.clear();
+    drag_from = NULL;
+}
+
+void Light_System_Base::set_workflow(Vulkan_Workflow* wf)
+{
+    workflow = wf;
+
+    if (!presenter)
+        presenter = new Vulkan_Workflow_Presenter();
+    presenter->set_graph(wf);
+}
+
 
 //======================================================
 // Widget
@@ -605,10 +613,7 @@ void LM_System_Panel::disconnect_panel()
     clear_childern();
 
     if (m_base)
-    {
-        m_base->gui_connections.clear();
-        m_base->drag_from = NULL;
-    }
+        m_base->clear_graph_elements();
 
     TestPanel_2D::disconnect_panel();
 }
@@ -672,8 +677,8 @@ bool LM_System_Panel::OnEvent(const SEvent& event)
 //(clicks on a module are taken by its Module_GUI_Element and never reach here)
 void LM_System_Panel::left_click(core::vector2di pos)
 {
-    if (m_base && m_base->workflow)
-        m_base->workflow->setSelected(std::vector<Vulkan_Module*>{});
+    if (m_base && m_base->graph())
+        m_base->graph()->clear_selection();
 }
 
 //pos is in screen coords (ViewPanel::getClickPos). Right-clicks on graph elements bubble up
@@ -811,16 +816,6 @@ void Light_System_Base::initialize()
     module_properties->set_scene(g_scene);
 }
 
-bool Light_System_Base::isModuleSelected(Vulkan_Module* mod)
-{
-    if (!workflow || !mod)
-        return false;
-    for (Vulkan_Module* m : workflow->getSelected())
-        if (m == mod)
-            return true;
-    return false;
-}
-
 void Light_System_Base::close_uv_panel()
 {
     if (m_panel && m_panel->getViewPanel())
@@ -850,69 +845,41 @@ void Light_System_Base::refresh_panel_view()
         }
 
         m_panel->clear_childern();
-        gui_connections.clear(); //the hookup elements were just destroyed
-        drag_from = NULL;
+        clear_graph_elements(); //the hookup elements were just destroyed
 
-        if (m_panel->getViewPanel() && workflow)
+        tkt_graph_presenter* gp = graph();
+
+        if (m_panel->getViewPanel() && gp)
         {
             recti r{ position2di{0,0}, m_panel->getViewPanel()->getAbsoluteClippingRect().getSize() };
-            
+
             System_GUI_Element* system_element = new System_GUI_Element(this, env, m_panel->getViewPanel(), -1, r);
             system_element->drop();
 
             m_panel->system_gui_element = system_element;
 
-            int i = 0;
-            for (Vulkan_Module* mod : workflow->items)
-            {
-                reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
-                
-                if (!mod->is_transition_node())
-                {
-                    Module_GUI_Element* element = (Module_GUI_Element*)tD->get_gui_element(system_element, this, env, -1, recti(position2di{ 16,16 }, dimension2du{ 128,128 }), mod);
+            std::vector<tkt_graph_node*> visible;
+            gp->get_visible_nodes(visible);
 
-                    element->module_index = i;
-                    i++;
-                }
+            int i = 0;
+            for (tkt_graph_node* node : visible)
+            {
+                Module_GUI_Element* element = build_node_element(system_element, node);
+                element->module_index = i;
+                i++;
             }
 
-            for (Vulkan_Module* mod : workflow->items)
+            //wires (the presenter follows connections through hidden nodes)
+            std::vector<tkt_graph_presenter::edge> edges;
+            gp->get_visible_edges(edges);
+
+            for (const tkt_graph_presenter::edge& e : edges)
             {
-                typedef std::pair<Hookup_GUI_Element*, Hookup_GUI_Element*> hookup_pair;
-                reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
-                
-                //normal connections
-                if (!mod->is_transition_node())
-                {
-                    for (reflect::Member& m : tD->members)
-                    {
-                        if (reflect::is_output_member(m))
-                        {
-                            reflect::output_type* out = (reflect::output_type*)m.get(mod);
+                auto in_it = port_elements.find(e.in);
+                auto out_it = port_elements.find(e.out);
 
-                            for (reflect::input_type* in : out->dest_inputs)
-                            {
-                                this->gui_connections.push_back(hookup_pair(in->m_gui_element, out->m_gui_element));
-                            }
-                        }
-
-
-                    }
-                }
-                else //connections that have a hidden transition module
-                {
-                    reflect::output_type* out0 = tD->get_output0(mod);
-                    reflect::input_type* in1 = tD->get_input0(mod);
-
-                    //a half-connected link has nothing to draw
-                    if (!out0 || !in1 || out0->dest_inputs.empty() || !in1->src_output)
-                        continue;
-
-                    reflect::output_type* out1 = in1->src_output;
-
-                    for (reflect::input_type* in0 : out0->dest_inputs)
-                        this->gui_connections.push_back(hookup_pair(in0->m_gui_element, out1->m_gui_element));
-                }
+                if (in_it != port_elements.end() && out_it != port_elements.end())
+                    gui_connections.push_back(std::make_pair(in_it->second, out_it->second));
             }
         }
     }
@@ -925,128 +892,77 @@ void Light_System_Base::refresh_panel_view()
 //  rows: each X=0 module starts a new band below everything placed so far; its downstream
 //        modules take the lowest free row (from 0) in their own column
 //
-//Transition modules are hidden in the view, so connections are followed through them.
+//Only visible nodes are placed, linked by the presenter's wires (which run through hidden nodes).
 void Light_System_Base::auto_layout_modules()
 {
-    if (!workflow)
+    tkt_graph_presenter* gp = graph();
+    if (!gp)
         return;
 
-    auto is_transition = [](Vulkan_Module* mod) {
-        return mod->is_transition_node();
-    };
+    std::vector<tkt_graph_node*> visible;
+    gp->get_visible_nodes(visible);
 
-    std::vector<Vulkan_Module*> visible;
-    for (Vulkan_Module* mod : workflow->items)
-        if (!is_transition(mod))
-            visible.push_back(mod);
-
-    for (Vulkan_Module* mod : visible)
-        if (mod->pos.X != 0 || mod->pos.Y != 0)
+    for (tkt_graph_node* node : visible)
+        if (node->pos.X != 0 || node->pos.Y != 0)
             return;
 
-    //map each input/output back to the module that owns it (owner isn't guaranteed after load)
-    std::map<reflect::input_type*, Vulkan_Module*> input_owner;
-    std::map<reflect::output_type*, Vulkan_Module*> output_owner;
-    std::map<Vulkan_Module*, std::vector<reflect::input_type*>> mod_inputs;
-    std::map<Vulkan_Module*, std::vector<reflect::output_type*>> mod_outputs;
+    //visible upstream / downstream neighbours
+    std::vector<tkt_graph_presenter::edge> edges;
+    gp->get_visible_edges(edges);
 
-    for (Vulkan_Module* mod : workflow->items)
-    {
-        reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
-        for (reflect::Member& m : tD->members)
-        {
-            if (reflect::is_input_member(m))
-            {
-                reflect::input_type* in = (reflect::input_type*)m.get(mod);
-                input_owner[in] = mod;
-                mod_inputs[mod].push_back(in);
-            }
-            else if (reflect::is_output_member(m))
-            {
-                reflect::output_type* out = (reflect::output_type*)m.get(mod);
-                output_owner[out] = mod;
-                mod_outputs[mod].push_back(out);
-            }
-        }
-    }
+    std::map<tkt_graph_node*, std::vector<tkt_graph_node*>> preds, succs;
 
-    //visible upstream / downstream neighbours, skipping over transition modules
-    std::function<void(Vulkan_Module*, std::vector<Vulkan_Module*>&, int)> collect_preds =
-        [&](Vulkan_Module* mod, std::vector<Vulkan_Module*>& res, int depth) {
-        if (depth > 32) return;
-        for (reflect::input_type* in : mod_inputs[mod])
-        {
-            if (!in->src_output || output_owner.count(in->src_output) == 0)
-                continue;
-            Vulkan_Module* src = output_owner[in->src_output];
-            if (is_transition(src))
-                collect_preds(src, res, depth + 1);
-            else if (std::find(res.begin(), res.end(), src) == res.end())
-                res.push_back(src);
-        }
+    auto add_unique = [](std::vector<tkt_graph_node*>& v, tkt_graph_node* n) {
+        if (std::find(v.begin(), v.end(), n) == v.end())
+            v.push_back(n);
     };
 
-    std::function<void(Vulkan_Module*, std::vector<Vulkan_Module*>&, int)> collect_succs =
-        [&](Vulkan_Module* mod, std::vector<Vulkan_Module*>& res, int depth) {
-        if (depth > 32) return;
-        for (reflect::output_type* out : mod_outputs[mod])
-        {
-            for (reflect::input_type* in : out->dest_inputs)
-            {
-                if (input_owner.count(in) == 0)
-                    continue;
-                Vulkan_Module* dst = input_owner[in];
-                if (is_transition(dst))
-                    collect_succs(dst, res, depth + 1);
-                else if (std::find(res.begin(), res.end(), dst) == res.end())
-                    res.push_back(dst);
-            }
-        }
-    };
-
-    std::map<Vulkan_Module*, std::vector<Vulkan_Module*>> preds, succs;
-    for (Vulkan_Module* mod : visible)
+    for (const tkt_graph_presenter::edge& e : edges)
     {
-        collect_preds(mod, preds[mod], 0);
-        collect_succs(mod, succs[mod], 0);
+        tkt_graph_node* src = e.out->owner;
+        tkt_graph_node* dst = e.in->owner;
+        if (!src || !dst)
+            continue;
+        add_unique(preds[dst], src);
+        add_unique(succs[src], dst);
     }
 
     //columns: longest path from a source (state 1 = in progress, guards against cycles)
-    std::map<Vulkan_Module*, int> col;
-    std::map<Vulkan_Module*, int> state;
-    std::function<int(Vulkan_Module*)> get_col = [&](Vulkan_Module* mod) -> int {
-        if (state[mod] == 2) return col[mod];
-        if (state[mod] == 1) return -1;
-        state[mod] = 1;
+    std::map<tkt_graph_node*, int> col;
+    std::map<tkt_graph_node*, int> state;
+    std::function<int(tkt_graph_node*)> get_col = [&](tkt_graph_node* node) -> int {
+        if (state[node] == 2) return col[node];
+        if (state[node] == 1) return -1;
+        state[node] = 1;
         int a = -1;
-        for (Vulkan_Module* p : preds[mod])
+        for (tkt_graph_node* p : preds[node])
             a = std::max(a, get_col(p));
-        col[mod] = a + 1;
-        state[mod] = 2;
-        return col[mod];
+        col[node] = a + 1;
+        state[node] = 2;
+        return col[node];
     };
-    for (Vulkan_Module* mod : visible)
-        get_col(mod);
+    for (tkt_graph_node* node : visible)
+        get_col(node);
 
     //rows
-    std::map<Vulkan_Module*, int> row;
+    std::map<tkt_graph_node*, int> row;
     std::map<int, std::set<int>> occupied; //column -> used rows
     int max_row = -1;
 
-    auto place = [&](Vulkan_Module* mod, int start) {
+    auto place = [&](tkt_graph_node* node, int start) {
         int y = start;
-        while (occupied[col[mod]].count(y)) y++;
-        row[mod] = y;
-        occupied[col[mod]].insert(y);
+        while (occupied[col[node]].count(y)) y++;
+        row[node] = y;
+        occupied[col[node]].insert(y);
         max_row = std::max(max_row, y);
     };
 
-    auto place_chain = [&](Vulkan_Module* root, int root_row) {
+    auto place_chain = [&](tkt_graph_node* root, int root_row) {
         place(root, root_row);
-        std::vector<Vulkan_Module*> queue{ root };
+        std::vector<tkt_graph_node*> queue{ root };
         for (size_t i = 0; i < queue.size(); i++)
         {
-            for (Vulkan_Module* s : succs[queue[i]])
+            for (tkt_graph_node* s : succs[queue[i]])
             {
                 if (row.count(s)) continue;
                 place(s, 0);
@@ -1055,31 +971,28 @@ void Light_System_Base::auto_layout_modules()
         }
     };
 
-    for (Vulkan_Module* mod : visible)
-        if (col[mod] == 0 && row.count(mod) == 0)
-            place_chain(mod, max_row + 1);
+    for (tkt_graph_node* node : visible)
+        if (col[node] == 0 && row.count(node) == 0)
+            place_chain(node, max_row + 1);
 
     //anything left over (only reachable through a cycle)
-    for (Vulkan_Module* mod : visible)
-        if (row.count(mod) == 0)
-            place_chain(mod, 0);
+    for (tkt_graph_node* node : visible)
+        if (row.count(node) == 0)
+            place_chain(node, 0);
 
-    //grid -> screen space: module body is 128 wide plus 16px hookups each side, title sits 24px above
+    //grid -> screen space: node body is 128 wide plus 16px hookups each side, title sits 24px above
     int max_h = 0;
-    for (Vulkan_Module* mod : visible)
-    {
-        reflect::TypeDescriptor_VkMod_Struct* tD = (reflect::TypeDescriptor_VkMod_Struct*)mod->GetDynamicReflection();
-        max_h = std::max(max_h, tD->calculate_height());
-    }
+    for (tkt_graph_node* node : visible)
+        max_h = std::max(max_h, node_body_height(node));
 
     const int col_spacing = 128 + 32 + 96;
     const int row_spacing = max_h + 24 + 32;
     const vector2di origin{ 48, 48 };
 
-    for (Vulkan_Module* mod : visible)
+    for (tkt_graph_node* node : visible)
     {
-        mod->pos.X = origin.X + col[mod] * col_spacing;
-        mod->pos.Y = origin.Y + row[mod] * row_spacing;
+        node->pos.X = origin.X + col[node] * col_spacing;
+        node->pos.Y = origin.Y + row[node] * row_spacing;
     }
 }
 
@@ -1099,6 +1012,7 @@ void Light_System_Base::save_workflow()
 
 Light_System_Base::~Light_System_Base()
 {
+    delete presenter;
 }
 
 //rebuilds the graph view for the current scene's workflow
@@ -1133,7 +1047,7 @@ void Light_System_Base::rebuild_graph_view()
 
 void Light_System_Base::show()
 {
-    workflow = g_scene ? g_scene->get_lightmap_workflow() : NULL;
+    set_workflow(g_scene ? g_scene->get_lightmap_workflow() : NULL);
 
     core::rect<s32> client_rect(core::vector2di(0, 0),
         core::dimension2du(this->panel->getClientRect()->getAbsolutePosition().getWidth(),
@@ -1282,8 +1196,8 @@ void Light_System_Base::update_port_drag(vector2di pos)
 
     reflect::output_type* out = NULL;
     reflect::input_type* in = NULL;
-    if (workflow && get_port_pair(drag_from, find_hookup_at(pos), out, in))
-        drag_target_state = workflow->check_connection(out, in) ? -1 : 1;
+    if (graph() && get_port_pair(drag_from, find_hookup_at(pos), out, in))
+        drag_target_state = graph()->check_connection(out, in) ? -1 : 1;
 }
 
 void Light_System_Base::end_port_drag(vector2di pos)
@@ -1296,7 +1210,7 @@ void Light_System_Base::end_port_drag(vector2di pos)
     drag_target_state = 0;
 
     //a plain click on a port does nothing
-    if (!from || !moved || !workflow)
+    if (!from || !moved || !graph())
         return;
 
     Hookup_GUI_Element* target = find_hookup_at(pos);
@@ -1306,21 +1220,21 @@ void Light_System_Base::end_port_drag(vector2di pos)
 
     if (get_port_pair(from, target, out, in))
     {
-        if (workflow->connect(out, in))
+        if (graph()->connect(out, in))
             request_graph_rebuild();
     }
     else if (!target && from->is_input && from->get_input() && from->get_input()->src_output
         && m_panel->getViewPanel() && m_panel->getViewPanel()->getAbsoluteClippingRect().isPointInside(pos))
     {
         //pulled a connected input's wire off into empty graph space (not off the panel)
-        workflow->disconnect(from->get_input());
+        graph()->disconnect(from->get_input());
         request_graph_rebuild();
     }
 }
 
 void Light_System_Base::graph_right_click(vector2di pos)
 {
-    if (!workflow)
+    if (!graph())
         return;
 
     Hookup_GUI_Element* h = find_hookup_at(pos);
@@ -1332,14 +1246,14 @@ void Light_System_Base::graph_right_click(vector2di pos)
         reflect::input_type* in = h->get_input();
         if (!in || !in->src_output)
             return;
-        workflow->disconnect(in);
+        graph()->disconnect(in);
     }
     else
     {
         reflect::output_type* out = h->get_output();
         if (!out || out->dest_inputs.empty())
             return;
-        workflow->disconnect_output(out);
+        graph()->disconnect_output(out);
     }
 
     request_graph_rebuild();
@@ -1367,7 +1281,7 @@ void Light_System_Base::set_scene(geometry_scene* gs)
         m_panel->set_scene(gs);
 
     //the old workflow may be gone (file load deletes the scenes), so never keep pointing at it
-    workflow = gs ? gs->get_lightmap_workflow() : NULL;
+    set_workflow(gs ? gs->get_lightmap_workflow() : NULL);
 
     if (module_properties)
         module_properties->set_scene(gs);
