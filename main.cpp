@@ -202,7 +202,7 @@ int main()
 
     //**AUTO LOAD SCENE**
     Geometry_Scene_File_IO file_io(device->getFileSystem());
-    file_io.AutoLoad(gs_coordinator, "../projects/terrain_scene");
+    //file_io.AutoLoad(gs_coordinator, "../projects/terrain_scene");
 
     //===============================================================
     //scene = *gs_coordinator->current_scene();

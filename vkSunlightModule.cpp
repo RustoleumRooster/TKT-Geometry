@@ -5,7 +5,7 @@
 #include <math.h>
 
 Sunlight_Module::Sunlight_Module()
-	: Vulkan_Module()
+	: Lighting_Module()
 {
 	set_ptrs();
 }

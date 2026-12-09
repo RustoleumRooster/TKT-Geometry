@@ -16,7 +16,7 @@
 class Lightmap_Configuration;
 class Geometry_Module;
 
-class BouncedLight_Module : public Vulkan_Module
+class BouncedLight_Module : public Lighting_Module
 {
 	struct RayTraceInfo {
 		//Lightmap coordinates

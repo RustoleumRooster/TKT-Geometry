@@ -452,6 +452,16 @@ public:
 	REFLECT_VKMOD()
 };
 
+//A module that lights the lightmap images (AreaLight, Sunlight, BouncedLight). Not reflected
+//itself: Vulkan_Module stays the reflected root, so each subclass reflects edge_correction as
+//a setting (REFLECT_GRAPH_SETTING) in its own block. Its images_out is what
+//Vulkan_Workflow::expand_for_run puts the edge correction after
+class Lighting_Module : public Vulkan_Module
+{
+public:
+	bool edge_correction = true;	//run a Lightmap_Edges_Module on the output
+};
+
 inline Vulkan_Module* reflect::vk_input_base::owner_module() const
 {
 	return static_cast<Vulkan_Module*>(owner);
@@ -534,15 +544,21 @@ public:
 	//so these connections aren't saved
 	void bind_system_ports(Geometry_Module* geo);
 
+	//adds the internal modules (GRAPH_FLAG_INTERNAL) the edited graph leaves implicit: a
+	//Lightmap_Edges_Module after each Lighting_Module with edge_correction. Only for a run copy
+	void expand_for_run();
+
 	//clone_from (tkt_graph) makes a fresh copy for running; a run mutates module state
 
 	//"TKTVKWF"
 	//	version 1: module settings blocks (TypeDescriptor_GraphNode_Struct::serialize)
+	//	version 2: edge correction is a lighting module setting; older files' Edge Correction
+	//	           modules are spliced out on load (onLoaded)
 	const char* file_magic() const override;
-	u32 file_version() const override { return 1; }
+	u32 file_version() const override { return 2; }
 	bool version_has_settings(u32 version) const override { return version >= 1; }
 
-	void onLoaded() override;
+	void onLoaded(u32 version) override;
 	void onItemRemoved(Vulkan_Module* mod) override;
 
 	REFLECT_GRAPH()

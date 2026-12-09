@@ -18,6 +18,7 @@
 // vkModules.h). The defaults are driven by reflection:
 //   - transition nodes (GRAPH_FLAG_TRANSITION_NODE) are hidden, and wires
 //     are drawn straight through them
+//   - so are internal nodes (GRAPH_FLAG_INTERNAL), which only belong in run copies
 //   - every port of a visible node is shown, except system ports
 //     (REFLECT_SYSTEM_PORT), which the graph's host connects itself
 //   - labels are the type / member aliases
@@ -43,7 +44,7 @@ public:
 	// Display
 	//
 
-	virtual bool node_visible(tkt_graph_node* node) { return node && !node->is_transition_node(); }
+	virtual bool node_visible(tkt_graph_node* node) { return node && !node->is_transition_node() && !node->is_internal_node(); }
 
 	//only asked about ports (is_input_member / is_output_member) of visible nodes.
 	//System ports are connected by the graph's host at run time, so there's nothing to edit;

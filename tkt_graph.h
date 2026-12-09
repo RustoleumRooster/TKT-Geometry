@@ -106,6 +106,10 @@ namespace reflect
 	//hidden in the graph view; only exists to convert one port type to another
 	#define GRAPH_FLAG_TRANSITION_NODE 2
 
+	//never in an edited graph: only inserted into run copies (e.g. Vulkan_Workflow::expand_for_run).
+	//Hidden in the graph view, and not to be offered by an editor's add-node menu
+	#define GRAPH_FLAG_INTERNAL 4
+
 	struct TypeDescriptor_GraphNode_Struct : TypeDescriptor_Struct
 	{
 		//no initializer: the base constructor runs init() (REFLECT_GRAPH_FLAG) first, and a
@@ -226,6 +230,7 @@ public:
 	reflect::output_type* get_output0();
 
 	bool is_transition_node();
+	bool is_internal_node();	//GRAPH_FLAG_INTERNAL
 
 	//calls f(input_type*) / g(output_type*) for each port, in member order
 	template <typename IN_F, typename OUT_F>
@@ -279,8 +284,9 @@ public:
 	bool load(const std::string& fname); //replaces any nodes already in the graph
 	bool clone_from(tkt_graph<NodeT>* src); //fresh copy, e.g. for running
 
-	//after load() has read the nodes and their connections
-	virtual void onLoaded() {}
+	//after load() has read the nodes and their connections; version is the file's, so an
+	//implementation can upgrade graphs from older files (clone_from always gives file_version())
+	virtual void onLoaded(irr::u32 /*version*/) {}
 
 	//rebuilds the live connections from the saved uids / member names, after deserializing.
 	//Entries that don't resolve are dropped.
@@ -307,6 +313,25 @@ public:
 
 	//removes and deletes node, plus transition nodes that only served it
 	bool remove_node(NodeT* node);
+
+	//==========================================
+	// Rewiring around pass-through nodes (one input, one output: get_input0 / get_output0)
+	//
+	// Both go through connect(), so transition nodes are added and cleaned up as needed.
+	//
+
+	//the inputs out feeds, following through transition nodes
+	void downstream_inputs(reflect::output_type* out, std::vector<reflect::input_type*>& dests);
+
+	//the output feeding in, following back through transition nodes; NULL if none
+	reflect::output_type* upstream_output(reflect::input_type* in);
+
+	//adds node and puts it between out and everything out feeds. False if out -> node can't
+	//connect, in which case node is removed (and deleted) again
+	bool insert_after(reflect::output_type* out, NodeT* node);
+
+	//removes (and deletes) node, connecting its source straight to everything it fed
+	bool splice_out(NodeT* node);
 
 	bool contains(const tkt_graph_node* node) const;
 	static bool is_transition_node(tkt_graph_node* node) { return node && node->is_transition_node(); }
@@ -396,7 +421,7 @@ bool tkt_graph<NodeT>::load(const std::string& fname)
 	GetDynamicReflection()->deserialize(rf, this);	//resolves connections (post_load)
 	reflect::TypeDescriptor_GraphNode_Struct::load_settings_blocks = true;
 
-	onLoaded();
+	onLoaded(version);
 
 	return true;
 }
@@ -619,6 +644,86 @@ bool tkt_graph<NodeT>::remove_node(NodeT* node)
 	}
 
 	return true;
+}
+
+template <typename NodeT>
+void tkt_graph<NodeT>::downstream_inputs(reflect::output_type* out, std::vector<reflect::input_type*>& dests)
+{
+	if (!out)
+		return;
+
+	for (reflect::input_type* in : out->dest_inputs)
+	{
+		if (is_transition_node(in->owner))
+			downstream_inputs(in->owner->get_output0(), dests);
+		else
+			dests.push_back(in);
+	}
+}
+
+template <typename NodeT>
+reflect::output_type* tkt_graph<NodeT>::upstream_output(reflect::input_type* in)
+{
+	if (!in || !in->src_output)
+		return NULL;
+
+	reflect::output_type* out = in->src_output;
+	if (is_transition_node(out->owner))
+		return upstream_output(out->owner->get_input0());
+
+	return out;
+}
+
+template <typename NodeT>
+bool tkt_graph<NodeT>::insert_after(reflect::output_type* out, NodeT* node)
+{
+	if (!out || !node)
+		return false;
+
+	this->add(node);
+
+	reflect::input_type* node_in = node->get_input0();
+	reflect::output_type* node_out = node->get_output0();
+
+	//before connecting node_in, which would otherwise show up as a destination
+	std::vector<reflect::input_type*> dests;
+	downstream_inputs(out, dests);
+
+	if (!node_in || !node_out || !connect(out, node_in))
+	{
+		remove_node(node);
+		return false;
+	}
+
+	//each connect drops the destination's old path from out (and its transition node)
+	for (reflect::input_type* in : dests)
+		connect(node_out, in);
+
+	return true;
+}
+
+template <typename NodeT>
+bool tkt_graph<NodeT>::splice_out(NodeT* node)
+{
+	if (!contains(node))
+		return false;
+
+	reflect::input_type* node_in = node->get_input0();
+	reflect::output_type* node_out = node->get_output0();
+	if (!node_in || !node_out)
+		return false;
+
+	reflect::output_type* src = upstream_output(node_in);
+
+	std::vector<reflect::input_type*> dests;
+	downstream_inputs(node_out, dests);
+
+	if (src)
+		for (reflect::input_type* in : dests)
+			connect(src, in);
+
+	//also drops the transition nodes that were bridging to / from node
+	return remove_node(node);
 }
 
 #endif

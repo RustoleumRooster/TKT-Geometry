@@ -9,7 +9,7 @@
 
 
 AreaLight_Module::AreaLight_Module()
-	: Vulkan_Module()
+	: Lighting_Module()
 {
 	set_ptrs();
 }

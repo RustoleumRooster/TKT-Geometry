@@ -298,6 +298,12 @@ bool tkt_graph_node::is_transition_node()
 	return tD && (tD->flags & GRAPH_FLAG_TRANSITION_NODE) != 0;
 }
 
+bool tkt_graph_node::is_internal_node()
+{
+	reflect::TypeDescriptor_GraphNode_Struct* tD = dynamic_cast<reflect::TypeDescriptor_GraphNode_Struct*>(GetDynamicReflection());
+	return tD && (tD->flags & GRAPH_FLAG_INTERNAL) != 0;
+}
+
 bool tkt_graph_reaches(tkt_graph_node* from, tkt_graph_node* to)
 {
 	std::vector<tkt_graph_node*> stack{ from };

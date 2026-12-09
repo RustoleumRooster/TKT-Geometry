@@ -27,7 +27,7 @@ class Geometry_Module;
 //		texel = intensity * mean( visible * cos(ray, surface normal) )
 //
 
-class Sunlight_Module : public Vulkan_Module
+class Sunlight_Module : public Lighting_Module
 {
 	//std140: each vec3 shares its 16 byte slot with the scalar after it
 	struct SunTraceInfo {

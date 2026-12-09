@@ -20,6 +20,9 @@ using namespace std;
 
 extern IrrlichtDevice* device;
 
+//Edge correction and the image-layout transition modules are left implicit: each lighting
+//module's edge_correction (expand_for_run adds the Lightmap_Edges_Module at bake time), and
+//connect() bridging multi-image <-> image-array ports
 void Vulkan_Workflow::make_default_workflow()
 {
 	clear();
@@ -27,12 +30,6 @@ void Vulkan_Workflow::make_default_workflow()
 	Create_Lightmap_Images_Module* create_images = new Create_Lightmap_Images_Module();
 	//Create_Texture_Images_Module create_textures(&vulkan, configuration);
 	AreaLight_Module* arealights = new AreaLight_Module();
-	Lightmap_Edges_Module* edges = new Lightmap_Edges_Module();
-	Lightmap_Edges_Module* edges2 = new Lightmap_Edges_Module();
-	Lightmap_Edges_Module* edges3 = new Lightmap_Edges_Module();
-	//MultiImage_To_ImageArray_Module* map_images_as_array = (MultiImage_To_ImageArray_Module*)vulkan.create_module<MultiImage_To_ImageArray_Module>();
-	//ImageArray_To_MultiImage_Module* map_array_as_images = (ImageArray_To_MultiImage_Module*)vulkan.create_module<ImageArray_To_MultiImage_Module>();
-	MultiImage_Copy_Module* copy_images = new MultiImage_Copy_Module();
 	BouncedLight_Module* bouncedLight = new BouncedLight_Module();
 	BouncedLight_Module* bouncedLight2 = new BouncedLight_Module();
 	Download_Textures_Module* download_textures = new Download_Textures_Module();
@@ -44,7 +41,6 @@ void Vulkan_Workflow::make_default_workflow()
 	//edge correction needs each one's g = 1 "written" markers before they're combined
 	Create_Lightmap_Images_Module* create_images_sun = new Create_Lightmap_Images_Module();
 	Sunlight_Module* sunlight = new Sunlight_Module();
-	Lightmap_Edges_Module* edges_sun = new Lightmap_Edges_Module();
 	Merge_Images_Module* merge_direct = new Merge_Images_Module();
 
 	download_textures->bFlip = true;
@@ -54,79 +50,50 @@ void Vulkan_Workflow::make_default_workflow()
 	//	SUN_DEBUG_TEXELS - texels the rasteriser visits for the clicked triangle
 	sunlight->debug_mode.value = Sunlight_Module::SUN_DEBUG_OFF;
 
-	ImageArray_To_MultiImage_Module* link0 = new ImageArray_To_MultiImage_Module();
-	MultiImage_To_ImageArray_Module* link1 = new MultiImage_To_ImageArray_Module();
-	ImageArray_To_MultiImage_Module* link2 = new ImageArray_To_MultiImage_Module();
-	MultiImage_To_ImageArray_Module* link3 = new MultiImage_To_ImageArray_Module();
-
-	
 	add(create_images);
 	add(arealights);
-	add(edges);
-	add(edges2);
-	add(edges3);
-	add(copy_images);
 	add(bouncedLight);
 	add(bouncedLight2);
 	add(download_textures);
 	add(merge_images);
 	add(merge_images2);
 
-	add(link0);
-	add(link1);
-	add(link2);
-	add(link3);
-
 	add(create_images_sun);
 	add(sunlight);
-	add(edges_sun);
 	add(merge_direct);
 
 	//==========================================
 	// Direct light: area lights + sunlight
 	//
-	//	create_images     -> arealights -> edges     --\
-	//	                                                 merge_direct -> (direct)
-	//	create_images_sun -> sunlight   -> edges_sun --/
+	//	create_images     -> arealights --\
+	//	                                    merge_direct -> (direct)
+	//	create_images_sun -> sunlight   --/
 	//
 	// merge_direct adds images_in_0 into images_in_1 in place, so the direct light
-	// lives in edges_sun's images from here on
+	// lives in the sunlight's images from here on
 	//
 
-	reflect::connect(&create_images->images_out, &arealights->images_in);
-	reflect::connect(&arealights->images_out, &edges->images_in);
+	connect(&create_images->images_out, &arealights->images_in);
+	connect(&create_images_sun->images_out, &sunlight->images_in);
 
-	reflect::connect(&create_images_sun->images_out, &sunlight->images_in);
-	reflect::connect(&sunlight->images_out, &edges_sun->images_in);
-
-	reflect::connect(&edges->images_out, &merge_direct->images_in_0);
-	reflect::connect(&edges_sun->images_out, &merge_direct->images_in_1);
+	connect(&arealights->images_out, &merge_direct->images_in_0);
+	connect(&sunlight->images_out, &merge_direct->images_in_1);
 
 	//==========================================
 	// Bounced light, from the combined direct light
 	//
 
-	reflect::connect(&merge_direct->images_out, &link1->images_in);
-	reflect::connect(&link1->images_out, &bouncedLight->images_in);
+	connect(&merge_direct->images_out, &bouncedLight->images_in);
+	connect(&bouncedLight->images_out, &bouncedLight2->images_in);
 
-	reflect::connect(&bouncedLight->images_out, &link2->images_in);
-	reflect::connect(&link2->images_out, &edges2->images_in);
-
-	reflect::connect(&edges2->images_out, &link3->images_in);
-	reflect::connect(&link3->images_out, &bouncedLight2->images_in);
-
-	reflect::connect(&bouncedLight2->images_out, &link0->images_in);
-	reflect::connect(&link0->images_out, &edges3->images_in);
-
-
-	reflect::connect(&edges2->images_out, &merge_images->images_in_0);
-	reflect::connect(&edges3->images_out, &merge_images->images_in_1);
+	connect(&bouncedLight->images_out, &merge_images->images_in_0);
+	connect(&bouncedLight2->images_out, &merge_images->images_in_1);
 
 	//final = direct + (bounce 1 + bounce 2)
-	reflect::connect(&merge_direct->images_out, &merge_images2->images_in_0);
-	reflect::connect(&merge_images->images_out, &merge_images2->images_in_1);
+	connect(&merge_direct->images_out, &merge_images2->images_in_0);
+	connect(&merge_images->images_out, &merge_images2->images_in_1);
 
-	reflect::connect(&merge_images2->images_out, &download_textures->images_in);
+	connect(&merge_images2->images_out, &download_textures->images_in);
 
 	texture_module = download_textures;
 }
@@ -175,8 +142,79 @@ const char* Vulkan_Workflow::file_magic() const
 	return magic;
 }
 
-void Vulkan_Workflow::onLoaded()
+void Vulkan_Workflow::expand_for_run()
 {
+	//collected first: inserting adds to items
+	std::vector<Lighting_Module*> lights;
+	for (Vulkan_Module* mod : items)
+	{
+		Lighting_Module* light = dynamic_cast<Lighting_Module*>(mod);
+		if (light && light->edge_correction)
+			lights.push_back(light);
+	}
+
+	for (Lighting_Module* light : lights)
+	{
+		reflect::output_type* out = light->get_output_by_name("images_out");
+
+		//nothing downstream: the correction would go nowhere
+		std::vector<reflect::input_type*> dests;
+		downstream_inputs(out, dests);
+		if (dests.empty())
+			continue;
+
+		if (!insert_after(out, new Lightmap_Edges_Module()))
+			cout << light->GetDynamicReflection()->name << ": could not add edge correction\n";
+	}
+}
+
+void Vulkan_Workflow::onLoaded(u32 version)
+{
+	//before version 2, edge correction was a module in the graph. Each one becomes its
+	//lighting module's edge_correction setting (which v1 files don't have, so it loaded as
+	//true), and is spliced out
+	if (version < 2)
+	{
+		std::vector<Lighting_Module*> lights;
+		std::vector<Lightmap_Edges_Module*> old_edges;
+
+		for (Vulkan_Module* mod : items)
+		{
+			if (Lighting_Module* light = dynamic_cast<Lighting_Module*>(mod))
+				lights.push_back(light);
+			else if (Lightmap_Edges_Module* e = dynamic_cast<Lightmap_Edges_Module*>(mod))
+				old_edges.push_back(e);
+		}
+
+		for (Lighting_Module* light : lights)
+			light->edge_correction = false;
+
+		for (Lightmap_Edges_Module* e : old_edges)
+		{
+			reflect::output_type* src = upstream_output(&e->images_in);
+			Lighting_Module* light = src ? dynamic_cast<Lighting_Module*>(static_cast<Vulkan_Module*>(src->owner)) : NULL;
+
+			if (light)
+				light->edge_correction = true;
+			else
+				cout << "workflow upgrade: dropped an Edge Correction module that didn't follow a lighting module\n";
+
+			splice_out(e);
+		}
+
+		//the saved arrangement has holes where the Edge Correction modules were. Clearing
+		//every position makes the graph view lay the graph out again (auto_layout_modules
+		//only runs when no visible module has a position)
+		if (!old_edges.empty())
+		{
+			for (Vulkan_Module* mod : items)
+			{
+				mod->pos.X = 0;
+				mod->pos.Y = 0;
+			}
+		}
+	}
+
 	texture_module = NULL;
 	for (Vulkan_Module* mod : items)
 	{
@@ -291,6 +329,9 @@ void Lightmap_Routine(geometry_scene* g_scene, Lightmap_Configuration* configura
 	//bFlip isn't serialized (module member lists are assumed to hold only inputs/outputs),
 	//so restore what make_default_workflow sets
 	workflow->texture_module->bFlip = true;
+
+	//edge correction etc. are implicit in the edited graph
+	workflow->expand_for_run();
 
 	workflow->initialize_and_run(&vulkan);
 
