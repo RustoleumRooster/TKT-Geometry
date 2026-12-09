@@ -9,6 +9,7 @@
 #include "edit_env.h"
 #include "edit_classes.h"
 #include <sstream>
+#include <algorithm>
 #include "geometry_scene.h"
 
 using namespace irr;
@@ -41,7 +42,7 @@ node_class_item* node_class_item::find_type(reflect::TypeDescriptor_Struct* tD)
 	return NULL;
 }
 
-void node_class_item::set_selected_recursive(Node_Classes_Base* base)
+void node_class_item::set_selected_recursive(Class_Tree_Base* base)
 {
 	base->set_selected(this);
 
@@ -79,23 +80,20 @@ void node_class_item::my_typeDesc::addFormWidget(Reflected_GUI_Edit_Form* win, T
 	TREE_STRUCT_ADD_FORMWIDGET_FOOTER()
 }
 
-Node_Classes_Widget::Node_Classes_Widget(gui::IGUIEnvironment* env, gui::IGUIElement* parent, geometry_scene* g_scene_, Node_Classes_Base* base_, s32 id, core::rect<s32> rect)
+//================================================================
+// Class_Tree_Widget
+//
+
+Class_Tree_Widget::Class_Tree_Widget(gui::IGUIEnvironment* env, gui::IGUIElement* parent, geometry_scene* g_scene_, Class_Tree_Base* base_, s32 id, core::rect<s32> rect)
 	: gui::IGUIElement(gui::EGUIET_ELEMENT, env, parent, id, rect), my_base(base_), g_scene(g_scene_), my_ID(id)
 {
-	//MyEventReceiver* receiver = (MyEventReceiver*)device->getEventReceiver();
-	//receiver->Register(this);
 }
 
-
-Node_Classes_Widget::~Node_Classes_Widget()
+Class_Tree_Widget::~Class_Tree_Widget()
 {
-	std::cout << "Out of scope (Node Classes Widget)\n";
-	//MyEventReceiver* receiver = (MyEventReceiver*)device->getEventReceiver();
-	//receiver->UnRegister(this);
 }
 
-
-void Node_Classes_Widget::show()
+void Class_Tree_Widget::show()
 {
 	core::rect<s32> pr(0, 0, getRelativePosition().getWidth(), getRelativePosition().getHeight());
 	edit_panel = new gui::IGUIElement(gui::EGUIET_ELEMENT, Environment, this, -1, pr);
@@ -106,24 +104,14 @@ void Node_Classes_Widget::show()
 	my_widget = new Reflected_Widget_EditArea(Environment, edit_panel, g_scene, my_base, STATIC_TEXT_ID + 1, pr);
 	my_widget->show(false, my_base->getObj());
 
-	int ypos = my_widget->getEditAreaHeight() + 8;
-	core::rect<s32> br = core::rect<s32>(getRelativePosition().getWidth() - 80, ypos, getRelativePosition().getWidth() - 8, ypos + 36);
-
-	my_button = new Flat_Button(Environment, this, OK_BUTTON_ID, br);
-	my_button->setText(L"Ok");
-	my_button->drop();
-
-	core::rect<s32> sr = core::rect<s32>(4, ypos, getRelativePosition().getWidth() - 90, ypos + 24);
-	std::string str = my_base->getStaticString();
-	std::wstring s(str.begin(), str.end());
-
-	my_static_text = Environment->addStaticText(s.c_str(), sr, false, false, this);
-
 	edit_panel->drop();
 	my_widget->drop();
+
+	onRefresh();
 }
 
-void Node_Classes_Widget::onRefresh()
+//the selection text and the button, below the tree
+void Class_Tree_Widget::onRefresh()
 {
 	if (my_button)
 		my_button->remove();
@@ -131,12 +119,12 @@ void Node_Classes_Widget::onRefresh()
 	if (my_static_text)
 		my_static_text->remove();
 
-
 	int ypos = my_widget->getEditAreaHeight() + 8;
 	core::rect<s32> br = core::rect<s32>(getRelativePosition().getWidth() - 80, ypos, getRelativePosition().getWidth() - 8, ypos + 36);
 
 	my_button = new Flat_Button(Environment, this, OK_BUTTON_ID, br);
-	my_button->setText(L"Ok");
+	my_button->setText(my_base->button_label());
+	my_button->drop();	//the widget owns it
 
 	core::rect<s32> sr = core::rect<s32>(4, ypos, getRelativePosition().getWidth() - 90, ypos + 24);
 	std::string str = my_base->getStaticString();
@@ -145,7 +133,7 @@ void Node_Classes_Widget::onRefresh()
 	my_static_text = Environment->addStaticText(s.c_str(), sr, false, false, this);
 }
 
-void Node_Classes_Widget::refresh()
+void Class_Tree_Widget::refresh()
 {
 	if (my_widget)
 	{
@@ -163,7 +151,7 @@ void Node_Classes_Widget::refresh()
 	onRefresh();
 }
 
-bool Node_Classes_Widget::OnEvent(const SEvent& event)
+bool Class_Tree_Widget::OnEvent(const SEvent& event)
 {
 	if (event.EventType == EET_USER_EVENT)
 	{
@@ -217,45 +205,143 @@ bool Node_Classes_Widget::OnEvent(const SEvent& event)
 	return IGUIElement::OnEvent(event);
 }
 
-void Node_Classes_Widget::click_OK()
+void Class_Tree_Widget::click_OK()
 {
-	//reflect::TypeDescriptor_Struct* td = (reflect::TypeDescriptor_Struct*)reflect::TypeResolver<geo_settings_struct>::get();
-
-	//my_widget->write(td, my_base->getObj());
+	my_base->click_button();
 }
 
-void Node_Classes_Base::init_member(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos)
+//================================================================
+// Class_Tree_Base
+//
+
+Class_Tree_Base::Class_Tree_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel) :
+	simple_reflected_tool_base(name, my_id, env, panel) 
+{
+	m_typeDescriptor = (reflect::TypeDescriptor_Struct*)reflect::TypeResolver<node_class_item>::get();
+}
+
+void Class_Tree_Base::init_member(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos)
 {
 	reflect::Member* m = flat_typeDescriptor->getTreeNode(tree_pos);
 	m->readwrite = true;
 }
 
-Node_Classes_Base::Node_Classes_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel) :
-	simple_reflected_tool_base(name, my_id, env, panel) 
-{
-	m_typeDescriptor = (reflect::TypeDescriptor_Struct*)reflect::TypeResolver<node_class_item>::get();
-
-	build_struct();
-}
-
-std::string Node_Classes_Base::getStaticString()
+std::string Class_Tree_Base::getStaticString()
 {
 	if (selected_type)
-	{
-		std::stringstream ss;
-		ss << "Selection: " << selected_type->alias;
-		return std::string(ss.str());
-	}
+		return "Selection: " + type_label(selected_type);
 
 	return std::string("Selection: none");
 }
 
-void Node_Classes_Base::select(int sel)
+void Class_Tree_Base::select(int sel)
 {
-	reflect::TypeDescriptor_Struct* td = Reflected_SceneNode::factory.getAllTypes()[sel];
-	selected_type = td;
+	if (sel < 0 || sel >= (int)types.size())
+		return;
+
+	selected_type = types[sel];
 
 	m_struct.set_selected_recursive(this);
+}
+
+reflect::TypeDescriptor_Struct* Class_Tree_Base::getFlatTypeDescriptor()
+{
+	reflect::TypeDescriptor_Struct* tD = (reflect::TypeDescriptor_Struct*)m_typeDescriptor->get_flat_copy(getObj(), 0);
+	return tD;
+}
+
+void Class_Tree_Base::write_attributes(reflect::TypeDescriptor_Struct* flat_typeDescriptor)
+{
+	m_struct.write_attributes_recursive(flat_typeDescriptor, std::vector<int>{});
+}
+
+void Class_Tree_Base::toggle_expanded_struct(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos)
+{
+	reflected_tool_base::toggle_expanded_struct(flat_typeDescriptor, tree_pos);
+	m_struct.read_expanded(flat_typeDescriptor, std::vector<int>{});
+}
+
+void Class_Tree_Base::set_selected(node_class_item* item)
+{
+	if (item->typeDescriptor == selected_type)
+		item->selected = true;
+	else item->selected = false;
+}
+
+void Class_Tree_Base::widget_closing(Reflected_Widget_EditArea* widget)
+{
+	m_struct.read_expanded(m_typeDescriptor, std::vector<int>{});
+}
+
+void Class_Tree_Base::show()
+{
+	core::rect<s32> client_rect(core::vector2di(0, 0),
+		core::dimension2du(this->panel->getClientRect()->getAbsolutePosition().getWidth(),
+			this->panel->getClientRect()->getAbsolutePosition().getHeight()));
+
+	create_widget(this->panel->getClientRect(), my_ID, client_rect);
+}
+
+void Class_Tree_Base::create_widget(gui::IGUIElement* parent, s32 id, core::rect<s32> rect)
+{
+	Class_Tree_Widget* widget = new Class_Tree_Widget(env, parent, g_scene, this, id, rect);
+
+	widget->show();
+	widget->drop();
+}
+
+//type and, recursively, every listed type that inherits directly from it
+node_class_item Class_Tree_Base::make_item(reflect::TypeDescriptor_Struct* type)
+{
+	node_class_item nc;
+	nc.typeDescriptor = type;
+	nc.id = (int)(std::find(types.begin(), types.end(), type) - types.begin());
+	nc.class_name = type_label(type);
+	nc.expanded = true;
+	nc.selected = type == selected_type;
+	nc.placeable = is_placeable(type);
+
+	for (reflect::TypeDescriptor_Struct* sub : types)
+	{
+		if (sub->inherited_type == type)
+			nc.sub_classes.push_back(make_item(sub));
+	}
+
+	return nc;
+}
+
+void Class_Tree_Base::build_struct()
+{
+	types = get_types();
+
+	m_struct.sub_classes.clear();
+
+	//top level: types with no parent in the list
+	for (reflect::TypeDescriptor_Struct* type : types)
+	{
+		if (!type->inherited_type || std::find(types.begin(), types.end(), type->inherited_type) == types.end())
+			m_struct.sub_classes.push_back(make_item(type));
+	}
+}
+
+//================================================================
+// Node_Classes_Base
+//
+
+Node_Classes_Base::Node_Classes_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel) :
+	Class_Tree_Base(name, my_id, env, panel)
+{
+	build_struct();
+}
+
+std::vector<reflect::TypeDescriptor_Struct*> Node_Classes_Base::get_types()
+{
+	return Reflected_SceneNode::factory.getAllTypes();
+}
+
+bool Node_Classes_Base::is_placeable(reflect::TypeDescriptor_Struct* type)
+{
+	return ((reflect::TypeDescriptor_SN_Struct*)type)->placeable;
 }
 
 void Node_Classes_Base::set_scene(geometry_scene* g_scene_)
@@ -263,119 +349,4 @@ void Node_Classes_Base::set_scene(geometry_scene* g_scene_)
 	tool_base::set_scene(g_scene_);
 
 	build_struct();
-}
-
-reflect::TypeDescriptor_Struct* Node_Classes_Base::getFlatTypeDescriptor()
-{
-	reflect::TypeDescriptor_Struct* tD = (reflect::TypeDescriptor_Struct*)m_typeDescriptor->get_flat_copy(getObj(), 0);
-	return tD;
-}
-
-void Node_Classes_Base::write_attributes(reflect::TypeDescriptor_Struct* flat_typeDescriptor)
-{
-	m_struct.write_attributes_recursive(flat_typeDescriptor, std::vector<int>{});
-}
-
-void Node_Classes_Base::toggle_expanded_struct(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos)
-{
-	reflected_tool_base::toggle_expanded_struct(flat_typeDescriptor, tree_pos);
-	m_struct.read_expanded(flat_typeDescriptor, std::vector<int>{});
-}
-
-void Node_Classes_Base::set_selected(node_class_item* item)
-{
-	if (item->typeDescriptor == selected_type)
-		item->selected = true;
-	else item->selected = false;
-}
-
-void Node_Classes_Base::widget_closing(Reflected_Widget_EditArea* widget)
-{
-	m_struct.read_expanded(m_typeDescriptor, std::vector<int>{});
-}
-
-void Node_Classes_Base::show()
-{
-	core::rect<s32> client_rect(core::vector2di(0, 0),
-		core::dimension2du(this->panel->getClientRect()->getAbsolutePosition().getWidth(),
-			this->panel->getClientRect()->getAbsolutePosition().getHeight()));
-
-	Node_Classes_Widget* widget = new Node_Classes_Widget(env, this->panel->getClientRect(), g_scene, this, my_ID, client_rect);
-
-	widget->show();
-	widget->drop();
-}
-
-void Node_Classes_Base::build_struct()
-{
-	std::vector<reflect::TypeDescriptor_Struct*> all_classes = Reflected_SceneNode::factory.getAllTypes();
-
-	m_struct.sub_classes.clear();
-	int index;
-
-	//the root node class
-	for (index = 0; index < all_classes.size(); index++)
-	{
-
-		if (all_classes[index]->inherited_type == NULL)
-		{
-			node_class_item nc;
-			nc.typeDescriptor = (reflect::TypeDescriptor_SN_Struct*) all_classes[index];
-			//nc.Reflection.self_pointer = &nc;
-			nc.id = Reflected_SceneNode::factory.getTypeNum(nc.typeDescriptor);
-			nc.class_name = std::string(nc.typeDescriptor->alias);
-			nc.expanded = true;
-			nc.selected = nc.typeDescriptor == selected_type;
-			m_struct.sub_classes.push_back(nc);
-
-			std::vector<reflect::TypeDescriptor_Struct*> new_classes;
-			for (int i = 0; i < all_classes.size(); i++)
-			{
-				if (i != index)
-					new_classes.push_back(all_classes[i]);
-			}
-			all_classes = new_classes;
-			break;
-		}
-	}
-
-	//all derived node classes
-	while (all_classes.size() > 0)
-	{
-		for (index = 0; index < all_classes.size(); index++)
-		{
-			for (int j = 0; j < m_struct.sub_classes.size(); j++)
-			{
-				node_class_item* res = m_struct.sub_classes[j].find_type(all_classes[index]->inherited_type);
-				if (res)
-				{
-					node_class_item nc;
-					
-					nc.typeDescriptor = (reflect::TypeDescriptor_SN_Struct*) all_classes[index];
-					nc.id = Reflected_SceneNode::factory.getTypeNum(nc.typeDescriptor);
-					nc.class_name = std::string(nc.typeDescriptor->alias);
-					nc.expanded = true;
-					nc.selected = nc.typeDescriptor == selected_type;
-					nc.placeable = ((reflect::TypeDescriptor_SN_Struct*)nc.typeDescriptor)->placeable;
-					res->sub_classes.push_back(nc);
-
-					//std::cout << nc.typeDescriptor->alias << "\n";
-					
-					std::vector<reflect::TypeDescriptor_Struct*> new_classes;
-					for (int i = 0; i < all_classes.size(); i++)
-					{
-						if (i != index)
-						{
-							new_classes.push_back(all_classes[i]);
-						}
-					}
-					all_classes = new_classes;
-					goto try_again;
-
-				}
-			}
-		}
-	try_again:
-		int a = 0;
-	}
 }

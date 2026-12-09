@@ -25,6 +25,7 @@ extern IrrlichtDevice* device;
 
 REFLECT_VKMOD_BEGIN(Geometry_Module)
 	INHERIT_FROM(Vulkan_Module)
+	REFLECT_GRAPH_FLAG(GRAPH_FLAG_NO_ADD)	//served by Vulkan_App, not part of the workflow
 	REFLECT_STRUCT_MEMBER(indices)
 	REFLECT_STRUCT_MEMBER(vertices)
 	REFLECT_STRUCT_MEMBER(lm_uvs)

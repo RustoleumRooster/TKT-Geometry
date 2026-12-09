@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include "GUI_tools.h"
+#include "NodeClassesTool.h"
 #include "CameraPanel.h"
 #include "fonts.h"
 
@@ -18,6 +19,8 @@ class VkModule_Properties_Base;
 class tkt_graph_node;
 class tkt_graph_presenter;
 class Vulkan_Workflow_Presenter;
+class Light_System_Options_Tool;
+class Vk_Add_Module_Base;
 
 class System_GUI_Element : public gui::IGUIElement
 {
@@ -189,6 +192,50 @@ public:
     //u32 total_height = 0;
 };
 
+//The Lighting Options sub-panel: lm_system_struct and the Ok button
+class Light_System_Options_Tool : public tool_base
+{
+public:
+    Light_System_Options_Tool(std::wstring name, int my_id, gui::IGUIEnvironment* env, Light_System_Base* base)
+        : tool_base(name, my_id, env, NULL), my_base(base) {}
+
+    virtual void show() override;
+
+    Light_System_Base* my_base;
+};
+
+//The Add Module sub-panel: the module types the workflow's presenter lists, as an inheritance
+//tree. Types it can't add (Vulkan_Module, Geometry_Module) are greyed out
+class Vk_Add_Module_Base : public Class_Tree_Base
+{
+public:
+    Vk_Add_Module_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, Light_System_Base* base)
+        : Class_Tree_Base(name, my_id, env, NULL), my_base(base) {}
+
+    virtual std::vector<reflect::TypeDescriptor_Struct*> get_types() override;
+    virtual bool is_placeable(reflect::TypeDescriptor_Struct* type) override;
+
+    virtual const wchar_t* button_label() override { return L"Add"; }
+    virtual void click_button() override;
+
+    virtual void show() override;   //rebuilds the list first: it depends on the presenter
+
+    Light_System_Base* my_base;
+};
+
+//The Lighting panel's contents: a header per sub-panel, created together, in a fixed order.
+//Destroyed whenever the tool panel lays out again (another tool shown, or Lighting closed)
+class Light_System_Sub_Panels : public multi_tool_panel
+{
+public:
+    Light_System_Sub_Panels(Light_System_Base* base, gui::IGUIEnvironment* env, gui::IGUIElement* parent, s32 id, core::rect<s32> rect)
+        : multi_tool_panel(env, parent, id, rect), my_base(base) {}
+
+    ~Light_System_Sub_Panels();
+
+    Light_System_Base* my_base;
+};
+
 class Light_System_Base : public simple_reflected_tool_base
 {
 public:
@@ -214,6 +261,8 @@ public:
     void close_uv_panel();
     void refresh_panel_view();
     void auto_layout_modules();
+    //adds a module of type to the workflow, at the top left of the graph view, and selects it
+    void add_module(reflect::TypeDescriptor_Struct* type);
     void rebuild_graph_view();
 
     virtual void* getObj() {
@@ -302,8 +351,12 @@ public:
     Vulkan_Workflow_Presenter* presenter = NULL;  //owned; presents workflow
     void set_workflow(Vulkan_Workflow* wf);
 
-    //edits the workflow's selected modules; its widget sits below the Lighting options
-    VkModule_Properties_Base* module_properties = NULL;
+    //the Lighting panel's sub-panels (Light_System_Sub_Panels), all created in initialize()
+    Light_System_Options_Tool* options_tool = NULL;
+    VkModule_Properties_Base* module_properties = NULL;   //edits the workflow's selected modules
+    Vk_Add_Module_Base* add_module_tool = NULL;
+    int active_sub_panel = 0;   //kept while the panel is closed
+    int modules_added = 0;      //staggers added modules
     bool isNodeSelected(tkt_graph_node* node);
 
     int selection = -1;

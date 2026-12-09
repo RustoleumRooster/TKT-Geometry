@@ -9,39 +9,34 @@
 
 using namespace irr;
 
-class Node_Classes_Base;
+class Class_Tree_Base;
 class geometry_scene;
 class Reflected_Widget_EditArea;
 class Flat_Button;
 
-namespace reflect
-{
-    struct TypeDescriptor_SN_Struct;
-}
-
 struct node_class_item
 {
     //REFLECTED MEMBERS:
-    int id;
+    int id;                 //index into Class_Tree_Base::get_types()
     std::string class_name;
 
     //DEFINES:
     DECLARE_TREE_FUNCTIONS(node_class_item)
 
     //NON REFLECTED MEMBERS:
-    reflect::TypeDescriptor_SN_Struct* typeDescriptor;
-    bool placeable;
+    reflect::TypeDescriptor_Struct* typeDescriptor = NULL;
+    bool placeable = true;
     bool selected = false;
     node_class_item* find_type(reflect::TypeDescriptor_Struct* tD);
-    void set_selected_recursive(Node_Classes_Base*);
+    void set_selected_recursive(Class_Tree_Base*);
 };
 
-class Node_Classes_Widget : public gui::IGUIElement
+class Class_Tree_Widget : public gui::IGUIElement
 {
 
 public:
-    Node_Classes_Widget(gui::IGUIEnvironment* env, gui::IGUIElement* parent, geometry_scene*, Node_Classes_Base*, s32 id, core::rect<s32> rect);
-    ~Node_Classes_Widget();
+    Class_Tree_Widget(gui::IGUIEnvironment* env, gui::IGUIElement* parent, geometry_scene*, Class_Tree_Base*, s32 id, core::rect<s32> rect);
+    ~Class_Tree_Widget();
 
     void show();
     void refresh();
@@ -59,24 +54,37 @@ public:
     gui::IGUIStaticText* my_static_text = NULL;
 
     geometry_scene* g_scene = NULL;
-    Node_Classes_Base* my_base = NULL;
+    Class_Tree_Base* my_base = NULL;
     gui::IGUIElement* edit_panel = NULL;
 };
 
-class Node_Classes_Base : public simple_reflected_tool_base
+//================================================================
+// Class_Tree_Base
+//
+// A tool listing a set of reflected types as an inheritance tree; click a type
+// to select it. A type whose parent isn't in the set is shown at the top level.
+// Subclasses say which types, which can be selected (the rest are greyed
+// out), and what the button under the tree does.
+//
+class Class_Tree_Base : public simple_reflected_tool_base
 {
 public:
-    Node_Classes_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel);
+    Class_Tree_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel);
+
+    //the types to list. Subclass constructors call build_struct(): it can't run from this constructor
+    virtual std::vector<reflect::TypeDescriptor_Struct*> get_types() = 0;
+    virtual bool is_placeable(reflect::TypeDescriptor_Struct* /*type*/) { return true; }
+    virtual std::string type_label(reflect::TypeDescriptor_Struct* type) { return type->alias ? type->alias : type->name; }
+
+    virtual const wchar_t* button_label() { return L"Ok"; }
+    virtual void click_button() {}
 
     virtual void show();
+    void create_widget(gui::IGUIElement* parent, s32 id, core::rect<s32> rect);
 
     virtual reflect::TypeDescriptor_Struct* getFlatTypeDescriptor();
 
     virtual void widget_closing(Reflected_Widget_EditArea* widget) override;
-
-    virtual void set_scene(geometry_scene* g_scene_) override;
-
-    //virtual void initialize(std::wstring name_, int my_id, gui::IGUIEnvironment* env_, geometry_scene* g_scene_, multi_tool_panel* panel_) override;
 
     virtual void init_member(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos) override;
 
@@ -90,6 +98,7 @@ public:
 
     reflect::TypeDescriptor_Struct* getSelectedTypeDescriptor() { return selected_type; }
 
+    //sel: a node_class_item::id
     void select(int sel);
 
     virtual void* getObj() {
@@ -98,10 +107,24 @@ public:
 
     void build_struct();
 
-private:
-    
+protected:
+    node_class_item make_item(reflect::TypeDescriptor_Struct* type);
+
     node_class_item m_struct;
+    std::vector<reflect::TypeDescriptor_Struct*> types;   //get_types() at the last build_struct
     reflect::TypeDescriptor_Struct* selected_type = NULL;
+};
+
+//the scene node classes; the selected class is what gets placed in the scene
+class Node_Classes_Base : public Class_Tree_Base
+{
+public:
+    Node_Classes_Base(std::wstring name, int my_id, gui::IGUIEnvironment* env, multi_tool_panel* panel);
+
+    virtual std::vector<reflect::TypeDescriptor_Struct*> get_types() override;
+    virtual bool is_placeable(reflect::TypeDescriptor_Struct* type) override;
+
+    virtual void set_scene(geometry_scene* g_scene_) override;
 };
 
 class Node_Classes_Tool

@@ -63,6 +63,11 @@ public:
 
     void resize(core::rect<s32> rect);
 
+    //fixed tools: every tool is shown as a header from the start, in this order, with no close
+    //buttons; clicking a header shows that tool (headers don't reorder). active: the tool to show
+    void set_fixed_tools(const std::vector<tool_base*>& tools, int active);
+    int get_active_tool();
+
     void add_tool(tool_base*);
     void remove_tool(int tool_no);
 
@@ -80,6 +85,8 @@ public:
     std::vector<tool_base*> my_tools;
     std::vector<tool_header*> my_headers;
     int tool_header_height;
+    bool fixed_tools = false;
+    int active_tool = 0;    //only with fixed_tools
 };
 
 class tool_header : public gui::IGUIElement
@@ -110,6 +117,7 @@ public:
     virtual std::wstring getName(){return name;}
     virtual void setName(std::wstring txt);
     virtual int getID() {return my_ID;}
+    void set_panel(multi_tool_panel* p) { panel = p; }  //for a tool shown in a panel that's recreated (e.g. a sub-panel)
 
 protected:
     gui::IGUIEnvironment* env = NULL;

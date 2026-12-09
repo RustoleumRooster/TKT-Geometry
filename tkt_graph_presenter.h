@@ -22,6 +22,9 @@
 //   - every port of a visible node is shown, except system ports
 //     (REFLECT_SYSTEM_PORT), which the graph's host connects itself
 //   - labels are the type / member aliases
+//   - the add-node menu lists every type that isn't a transition or internal
+//     node; GRAPH_FLAG_NO_ADD types are listed but can't be added. Creating a
+//     node is up to the graph kind (add_node)
 //
 class tkt_graph_presenter
 {
@@ -136,6 +139,34 @@ public:
 	virtual bool connect(reflect::output_type* out, reflect::input_type* in) = 0;
 	virtual void disconnect(reflect::input_type* in) = 0;
 	virtual void disconnect_output(reflect::output_type* out) = 0;
+
+	//==========================================
+	// Adding nodes (for an add-node menu)
+	//
+
+	//every node type of this graph kind, including ones that aren't listed / can't be added
+	virtual void get_node_types(std::vector<reflect::TypeDescriptor_Struct*>& /*types*/) {}
+
+	//shown in the menu at all: not transition or internal nodes, which never belong in an edited graph
+	virtual bool node_type_listed(reflect::TypeDescriptor_Struct* type)
+	{
+		return type && !(graph_flags(type) & (GRAPH_FLAG_TRANSITION_NODE | GRAPH_FLAG_INTERNAL));
+	}
+
+	//listed and selectable (GRAPH_FLAG_NO_ADD types are listed greyed out, e.g. as a heading for their subtypes)
+	virtual bool can_add_node_type(reflect::TypeDescriptor_Struct* type)
+	{
+		return node_type_listed(type) && !(graph_flags(type) & GRAPH_FLAG_NO_ADD);
+	}
+
+	//creates a node of type at pos and selects it; NULL if this graph kind can't create it
+	virtual tkt_graph_node* add_node(reflect::TypeDescriptor_Struct* /*type*/, reflect::vector2i /*pos*/) { return NULL; }
+
+	//type is one of get_node_types
+	static int graph_flags(reflect::TypeDescriptor_Struct* type)
+	{
+		return static_cast<reflect::TypeDescriptor_GraphNode_Struct*>(type)->flags;
+	}
 
 	//==========================================
 	// Selection

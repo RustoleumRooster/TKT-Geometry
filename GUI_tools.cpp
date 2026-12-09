@@ -493,12 +493,40 @@ void multi_tool_panel::do_layout()
 
     updateClientRect();
 
-    if(my_tools.size() > 0)
+    if (fixed_tools)
+    {
+        for (tool_header* header : my_headers)
+            header->CloseButton->setVisible(false);
+
+        if (my_tools.size() > 0)
+        {
+            if (active_tool < 0 || active_tool >= (int)my_tools.size())
+                active_tool = 0;
+
+            my_tools[active_tool]->show();
+            my_headers[active_tool]->can_select = false;
+            my_headers[active_tool]->is_selected = true;
+        }
+    }
+    else if(my_tools.size() > 0)
     {
         my_tools[my_tools.size() -1 ]->show();
         my_headers[my_tools.size() -1 ]->can_select = false;
         my_headers[my_tools.size() - 1]->is_selected = true;
     }
+}
+
+void multi_tool_panel::set_fixed_tools(const std::vector<tool_base*>& tools, int active)
+{
+    fixed_tools = true;
+    my_tools = tools;
+    active_tool = active;
+    do_layout();
+}
+
+int multi_tool_panel::get_active_tool()
+{
+    return active_tool;
 }
 
 void multi_tool_panel::draw()
@@ -517,6 +545,16 @@ void multi_tool_panel::draw()
 
 void multi_tool_panel::show_tool(int tool_no)
 {
+    if (fixed_tools)
+    {
+        if (tool_no != active_tool)
+        {
+            active_tool = tool_no;
+            do_layout();
+        }
+        return;
+    }
+
     if(tool_no != my_tools.size()-1)
     {
         std::vector<tool_base*> new_list;

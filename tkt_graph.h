@@ -110,6 +110,10 @@ namespace reflect
 	//Hidden in the graph view, and not to be offered by an editor's add-node menu
 	#define GRAPH_FLAG_INTERNAL 4
 
+	//can be in an edited graph, but an editor's add-node menu doesn't offer it (greyed out):
+	//abstract bases, and nodes the graph's host provides. Not inherited by derived types
+	#define GRAPH_FLAG_NO_ADD 8
+
 	struct TypeDescriptor_GraphNode_Struct : TypeDescriptor_Struct
 	{
 		//no initializer: the base constructor runs init() (REFLECT_GRAPH_FLAG) first, and a

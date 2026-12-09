@@ -574,6 +574,27 @@ protected:
 //bound by bind_system_ports) are hidden while there's only the one geometry source
 class Vulkan_Workflow_Presenter : public tkt_graph_presenter_for<Vulkan_Module>
 {
+public:
+	//every registered module type (the add-module menu greys out Vulkan_Module and Geometry_Module: GRAPH_FLAG_NO_ADD)
+	void get_node_types(std::vector<reflect::TypeDescriptor_Struct*>& types) override
+	{
+		types = Vulkan_Module::factory.getAllTypes();
+	}
+
+	tkt_graph_node* add_node(reflect::TypeDescriptor_Struct* type, reflect::vector2i pos) override
+	{
+		if (!graph || !can_add_node_type(type))
+			return NULL;
+
+		Vulkan_Module* mod = static_cast<reflect::TypeDescriptor_VkMod_Struct*>(type)->getNew();
+		if (!mod)
+			return NULL;
+
+		mod->pos = pos;
+		graph->add(mod);
+		graph->setSelected(std::vector<Vulkan_Module*>{ mod });
+		return mod;
+	}
 };
 
 

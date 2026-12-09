@@ -1297,6 +1297,7 @@ namespace reflect
 }
 
 REFLECT_VKMOD_BEGIN(Vulkan_Module)
+	REFLECT_GRAPH_FLAG(GRAPH_FLAG_NO_ADD)	//base of every module type
 	REFLECT_STRUCT_MEMBER(pos);
 	REFLECT_STRUCT_MEMBER(m_uid);
 	REFLECT_STRUCT_MEMBER_FLAG(FLAG_HIDDEN)	//identity; ports refer to it

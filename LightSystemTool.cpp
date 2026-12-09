@@ -537,7 +537,60 @@ Light_System_Widget::~Light_System_Widget()
 {
     MyEventReceiver* receiver = (MyEventReceiver*)device->getEventReceiver();
     receiver->UnRegister(this);
+}
 
+//======================================================
+// Sub-panels
+//
+
+void Light_System_Options_Tool::show()
+{
+    core::rect<s32> client_rect(core::vector2di(0, 0),
+        core::dimension2du(panel->getClientRect()->getAbsolutePosition().getWidth(),
+            panel->getClientRect()->getAbsolutePosition().getHeight()));
+
+    Light_System_Widget* widget = new Light_System_Widget(env, panel->getClientRect(), my_base, GUI_ID_LIGHT_SYSTEM_BASE, client_rect);
+    widget->show();
+    widget->drop();
+}
+
+std::vector<reflect::TypeDescriptor_Struct*> Vk_Add_Module_Base::get_types()
+{
+    std::vector<reflect::TypeDescriptor_Struct*> all, listed;
+
+    tkt_graph_presenter* gp = my_base->graph();
+    if (gp)
+    {
+        gp->get_node_types(all);
+        for (reflect::TypeDescriptor_Struct* type : all)
+            if (gp->node_type_listed(type))
+                listed.push_back(type);
+    }
+    return listed;
+}
+
+bool Vk_Add_Module_Base::is_placeable(reflect::TypeDescriptor_Struct* type)
+{
+    tkt_graph_presenter* gp = my_base->graph();
+    return gp && gp->can_add_node_type(type);
+}
+
+void Vk_Add_Module_Base::click_button()
+{
+    if (selected_type)
+        my_base->add_module(selected_type);
+}
+
+void Vk_Add_Module_Base::show()
+{
+    build_struct();
+    Class_Tree_Base::show();
+}
+
+//the Lighting panel is closing: close the graph view with it, and remember which sub-panel was open
+Light_System_Sub_Panels::~Light_System_Sub_Panels()
+{
+    my_base->active_sub_panel = active_tool;
     my_base->close_uv_panel();
 }
 
@@ -811,9 +864,36 @@ void Light_System_Base::initialize()
     m_panel->Initialize(g_scene);
     m_panel->set_base(this);
 
+    if (!options_tool)
+        options_tool = new Light_System_Options_Tool(L"Lighting Options", GUI_ID_LIGHT_SYSTEM_BASE, env, this);
+
     if (!module_properties)
         module_properties = new VkModule_Properties_Base(L"Module Properties", GUI_ID_VK_MODULE_PROPERTIES_BASE, env, panel);
     module_properties->set_scene(g_scene);
+
+    if (!add_module_tool)
+        add_module_tool = new Vk_Add_Module_Base(L"Add Module", GUI_ID_VK_ADD_MODULE_BASE, env, this);
+}
+
+void Light_System_Base::add_module(reflect::TypeDescriptor_Struct* type)
+{
+    tkt_graph_presenter* gp = graph();
+    if (!gp || !type)
+        return;
+
+    //top left of the visible part of the graph (screen = pos + view_offset), stepped down
+    //and right each time so modules added in a row don't hide each other
+    int step = 24 * (modules_added % 8);
+    reflect::vector2i pos{ 48 + step - view_offset.X, 48 + step - view_offset.Y };
+
+    if (!gp->add_node(type, pos))
+    {
+        cout << "can't add a " << (type->alias ? type->alias : type->name) << " module\n";
+        return;
+    }
+
+    modules_added++;
+    request_graph_rebuild();
 }
 
 void Light_System_Base::close_uv_panel()
@@ -1013,6 +1093,8 @@ void Light_System_Base::save_workflow()
 Light_System_Base::~Light_System_Base()
 {
     delete presenter;
+    delete options_tool;
+    delete add_module_tool;
 }
 
 //rebuilds the graph view for the current scene's workflow
@@ -1053,20 +1135,21 @@ void Light_System_Base::show()
         core::dimension2du(this->panel->getClientRect()->getAbsolutePosition().getWidth(),
             this->panel->getClientRect()->getAbsolutePosition().getHeight()));
 
-    Light_System_Widget* widget = new Light_System_Widget(env, this->panel->getClientRect(), this, GUI_ID_LIGHT_SYSTEM_BASE, client_rect);
+    //every sub-panel at once, under its own header; clicking a header shows that one.
+    //The sub-panels' tools outlive the panel, so they're pointed at the new one each time
+    Light_System_Sub_Panels* sub_panels = new Light_System_Sub_Panels(this, env, this->panel->getClientRect(), GUI_ID_LIGHT_SYSTEM_SUB_PANELS, client_rect);
 
-    widget->show();
-    widget->drop();
-
-    //module properties below the options and the Ok button. A sibling of the
-    //Lighting widget (not a child), so its unhandled GUI events don't reach
-    //Light_System_Widget::OnEvent, which looks up ids in its own form.
-    if (module_properties)
+    std::vector<tool_base*> tools;
+    for (tool_base* tool : std::initializer_list<tool_base*>{ options_tool, module_properties, add_module_tool })
     {
-        s32 top = getWidgetHeight() + 24 + 8;
-        core::rect<s32> r(0, top, client_rect.getWidth(), std::max(top + 64, client_rect.getHeight()));
-        module_properties->create_widget(this->panel->getClientRect(), GUI_ID_VK_MODULE_PROPERTIES_BASE, r);
+        if (tool)
+        {
+            tool->set_panel(sub_panels);
+            tools.push_back(tool);
+        }
     }
+    sub_panels->set_fixed_tools(tools, active_sub_panel);
+    sub_panels->drop();
 
     rebuild_graph_view();
 }
