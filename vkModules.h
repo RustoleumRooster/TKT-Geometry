@@ -529,6 +529,11 @@ public:
 	void make_default_workflow();
 	void initialize_and_run(Vulkan_App* vulkan);
 
+	//connects every unconnected system port (REFLECT_SYSTEM_PORT) to the geometry module's
+	//output of the same name. Only for a run copy: the geometry module isn't in the graph,
+	//so these connections aren't saved
+	void bind_system_ports(Geometry_Module* geo);
+
 	//clone_from (tkt_graph) makes a fresh copy for running; a run mutates module state
 
 	//"TKTVKWF"
@@ -549,7 +554,8 @@ protected:
 };
 
 //What the graph view shows of a Vulkan_Workflow (tkt_graph_presenter.h). The defaults so far:
-//transition modules are hidden and wires drawn through them
+//transition modules are hidden and wires drawn through them; geometry inputs (system ports,
+//bound by bind_system_ports) are hidden while there's only the one geometry source
 class Vulkan_Workflow_Presenter : public tkt_graph_presenter_for<Vulkan_Module>
 {
 };

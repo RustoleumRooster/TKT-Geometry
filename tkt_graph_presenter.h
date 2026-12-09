@@ -18,7 +18,8 @@
 // vkModules.h). The defaults are driven by reflection:
 //   - transition nodes (GRAPH_FLAG_TRANSITION_NODE) are hidden, and wires
 //     are drawn straight through them
-//   - every port of a visible node is shown
+//   - every port of a visible node is shown, except system ports
+//     (REFLECT_SYSTEM_PORT), which the graph's host connects itself
 //   - labels are the type / member aliases
 //
 class tkt_graph_presenter
@@ -44,8 +45,10 @@ public:
 
 	virtual bool node_visible(tkt_graph_node* node) { return node && !node->is_transition_node(); }
 
-	//only asked about ports (is_input_member / is_output_member) of visible nodes
-	virtual bool port_visible(tkt_graph_node* /*node*/, const reflect::Member& /*m*/) { return true; }
+	//only asked about ports (is_input_member / is_output_member) of visible nodes.
+	//System ports are connected by the graph's host at run time, so there's nothing to edit;
+	//a presenter for a host with several possible sources would show them
+	virtual bool port_visible(tkt_graph_node* /*node*/, const reflect::Member& m) { return !(m.flags & FLAG_SYSTEM_PORT); }
 
 	virtual std::string node_label(tkt_graph_node* node)
 	{

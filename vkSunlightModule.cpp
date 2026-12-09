@@ -15,7 +15,6 @@ void Sunlight_Module::initialize(Vulkan_App* vulkan)
 	Vulkan_Module::initialize(vulkan);
 	configuration = vulkan->configuration;
 
-	Geometry_Module* geo_mod = vulkan->geo_module;
 	Geometry_Assets* geo_assets = vulkan->geo_module->geo_assets;
 
 	indices_soa = &geo_assets->indices_soa;
@@ -35,13 +34,6 @@ void Sunlight_Module::initialize(Vulkan_App* vulkan)
 	//a Sunlight node in the scene overrides the default direction
 	if (geo_assets->has_sun_node)
 		sun_direction = geo_assets->sun_direction;
-
-	reflect::connect(&geo_mod->vertices, &this->vertices);
-	reflect::connect(&geo_mod->indices, &this->indices);
-	reflect::connect(&geo_mod->lm_uvs, &this->lm_uvs);
-	reflect::connect(&geo_mod->bvh_nodes, &this->bvh_nodes);
-	reflect::connect(&geo_mod->edges, &this->edges);
-	reflect::connect(&geo_mod->scratchpad, &this->scratchpad);
 }
 
 void Sunlight_Module::createDescriptorSets(int lightmap_n)

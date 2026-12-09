@@ -174,6 +174,7 @@ struct EmptyStruct
 #define FLAG_UINT_WIDGET_POWER2 4
 #define FLAG_HIDDEN 8               //never shown in editor forms (still serialized)
 #define FLAG_GRAPH_SETTING 16       //graph node setting: saved by name, see TypeDescriptor_GraphNode_Struct (tkt_graph.h)
+#define FLAG_SYSTEM_PORT 32         //graph input fed by the graph's host, not wired by the user (REFLECT_SYSTEM_PORT, tkt_graph.h)
 
 struct Member {
 

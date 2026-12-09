@@ -156,6 +156,12 @@ namespace reflect
 			REFLECT_STRUCT_MEMBER_FLAG(FLAG_GRAPH_SETTING) \
 			REFLECT_STRUCT_MEMBER_ALIAS(display_name)
 
+//an input the graph's host connects at run time (e.g. Vulkan_Workflow::bind_system_ports),
+//matched to a host output by member name. Hidden in the graph view (tkt_graph_presenter)
+#define REFLECT_SYSTEM_PORT(name) \
+			REFLECT_STRUCT_MEMBER(name) \
+			REFLECT_STRUCT_MEMBER_FLAG(FLAG_SYSTEM_PORT)
+
 //sets a GRAPH_FLAG_ on a node type, inside its reflection block
 #define REFLECT_GRAPH_FLAG(f) \
 			((reflect::TypeDescriptor_GraphNode_Struct*)typeDesc)->flags |= f;
@@ -214,6 +220,7 @@ public:
 
 	//only ports: connections are saved by member name, settings are never connected
 	reflect::input_type* get_input_by_name(const std::string& name);
+	reflect::output_type* get_output_by_name(const std::string& name);
 
 	reflect::input_type* get_input0();
 	reflect::output_type* get_output0();

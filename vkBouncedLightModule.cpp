@@ -33,14 +33,6 @@ void BouncedLight_Module::initialize(Vulkan_App* vulkan)
 	selected_triangle_bary_coords = geo_assets->selected_triangle_bary_coords;
 
 	materials = &configuration->get_materials();
-
-	reflect::connect(&geo_mod->vertices, &this->vertices);
-	reflect::connect(&geo_mod->indices, &this->indices);
-	reflect::connect(&geo_mod->lm_uvs, &this->lm_uvs);
-	reflect::connect(&geo_mod->bvh_nodes, &this->bvh_nodes);
-	reflect::connect(&geo_mod->edges, &this->edges);
-	reflect::connect(&geo_mod->scratchpad, &this->scratchpad);
-	reflect::connect(&geo_mod->area_lights, &this->area_lights);
 }
 
 void BouncedLight_Module::createDescriptorSets(int lightmap_n)

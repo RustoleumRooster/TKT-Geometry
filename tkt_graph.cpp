@@ -268,6 +268,18 @@ reflect::input_type* tkt_graph_node::get_input_by_name(const std::string& name)
 	return NULL;
 }
 
+reflect::output_type* tkt_graph_node::get_output_by_name(const std::string& name)
+{
+	reflect::TypeDescriptor_Struct* tD = GetDynamicReflection();
+
+	for (reflect::Member& m : tD->members)
+	{
+		if (reflect::is_output_member(m) && name == m.name)
+			return (reflect::output_type*)m.get(this);
+	}
+	return NULL;
+}
+
 reflect::input_type* tkt_graph_node::get_input0()
 {
 	reflect::TypeDescriptor_GraphNode_Struct* tD = dynamic_cast<reflect::TypeDescriptor_GraphNode_Struct*>(GetDynamicReflection());

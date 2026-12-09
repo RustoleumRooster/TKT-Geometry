@@ -138,8 +138,35 @@ void Vulkan_Workflow::initialize_and_run(Vulkan_App* vulkan)
 		mod->initialize(vulkan);
 	}
 
+	bind_system_ports(vulkan->geo_module);
+
 	vulkan->run_workflow();
 	vulkan->cleanup();
+}
+
+void Vulkan_Workflow::bind_system_ports(Geometry_Module* geo)
+{
+	if (!geo)
+		return;
+
+	for (Vulkan_Module* mod : items)
+	{
+		reflect::TypeDescriptor_Struct* tD = mod->GetDynamicReflection();
+
+		for (reflect::Member& m : tD->members)
+		{
+			if (!(m.flags & FLAG_SYSTEM_PORT) || !reflect::is_input_member(m))
+				continue;
+
+			reflect::input_type* in = (reflect::input_type*)m.get(mod);
+			if (in->is_connected())
+				continue;
+
+			reflect::output_type* out = geo->get_output_by_name(m.name);
+			if (!out || !reflect::connect_ports(out, in))
+				cout << tD->name << "::" << m.name << ": no matching geometry output\n";
+		}
+	}
 }
 
 const char* Vulkan_Workflow::file_magic() const
