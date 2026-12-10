@@ -1053,24 +1053,200 @@ REFLECT_STRUCT2_END()
 REFLECT_STRUCT2_BEGIN(Reflected_Mover_SceneNode)
     ALIAS("Mover")
     INHERIT_FROM(Reflected_Sprite_SceneNode)
+    REFLECT_STRUCT2_MEMBER(mode)
+    REFLECT_STRUCT_MEMBER_ALIAS("Mode")
     REFLECT_STRUCT2_MEMBER(spin_axis)
     REFLECT_STRUCT_MEMBER_ALIAS("Spin Axis")
     REFLECT_STRUCT2_MEMBER(spin_speed)
     REFLECT_STRUCT_MEMBER_ALIAS("Spin Speed (deg/s)")
+    REFLECT_STRUCT2_MEMBER(rest_hold)
+    REFLECT_STRUCT_MEMBER_ALIAS("Hold at Rest (s)")
+    REFLECT_STRUCT2_MEMBER(keys)
+    REFLECT_STRUCT_MEMBER_ALIAS("Keys")
     REFLECT_STRUCT2_MEMBER(Brush)
 REFLECT_STRUCT2_END()
 
-//Drives a mover's CMeshSubsetSceneNode. Rotates it continuously about an axis through the pivot.
+REFLECT_MULTI_STRUCT_BEGIN(Mover_Mode_Option)
+    REFLECT_MULTI_STRUCT_LABEL("Spin")
+    REFLECT_MULTI_STRUCT_LABEL("Loop")
+    REFLECT_MULTI_STRUCT_LABEL("Ping-Pong")
+REFLECT_MULTI_STRUCT_END()
+
+REFLECT_MULTI_STRUCT_BEGIN(Mover_Ease_Option)
+    REFLECT_MULTI_STRUCT_LABEL("Linear")
+    REFLECT_MULTI_STRUCT_LABEL("Smooth")
+    REFLECT_MULTI_STRUCT_LABEL("Ease In")
+    REFLECT_MULTI_STRUCT_LABEL("Ease Out")
+REFLECT_MULTI_STRUCT_END()
+
+REFLECT_STRUCT_BEGIN(mover_keyframe)
+    REFLECT_STRUCT_MEMBER(offset)
+    REFLECT_STRUCT_MEMBER_ALIAS("Offset")
+    REFLECT_STRUCT_MEMBER(rotation)
+    REFLECT_STRUCT_MEMBER_ALIAS("Rotation")
+    REFLECT_STRUCT_MEMBER(time)
+    REFLECT_STRUCT_MEMBER_ALIAS("Time (s)")
+    REFLECT_STRUCT_MEMBER(hold)
+    REFLECT_STRUCT_MEMBER_ALIAS("Hold (s)")
+    REFLECT_STRUCT_MEMBER(ease)
+    REFLECT_STRUCT_MEMBER_ALIAS("Ease")
+REFLECT_STRUCT_END()
+
+//=======================================================
+//  Mover_Motion
+//
+
+void Mover_Motion::set_spin(const core::vector3df& pivot_, const core::vector3df& axis, f32 degrees_per_second)
+{
+    pivot = pivot_;
+    spin = true;
+    spin_axis = axis;
+    if (spin_axis.getLengthSQ() < 0.000001f)
+        spin_axis = core::vector3df(0, 1, 0);
+    spin_axis.normalize();
+    spin_speed = degrees_per_second;
+
+    phases.clear();
+    total_time = 0;
+}
+
+void Mover_Motion::set_keys(const core::vector3df& pivot_, const std::vector<mover_keyframe>& keys, f32 rest_hold, bool ping_pong)
+{
+    pivot = pivot_;
+    spin = false;
+    phases.clear();
+    total_time = 0;
+
+    //pose i: 0 = rest, i = keys[i-1]
+    auto key_pose = [&](size_t i) -> pose {
+        if (i == 0)
+            return pose{ core::vector3df(0,0,0), core::vector3df(0,0,0) };
+        return pose{ keys[i - 1].offset, keys[i - 1].rotation };
+    };
+
+    auto add_phase = [&](const pose& a, const pose& b, f32 duration, int ease, bool reversed) {
+        if (duration <= 0)
+            return;
+        phases.push_back(phase{ a, b, duration, ease, reversed });
+        total_time += duration;
+    };
+
+    size_t n = keys.size();
+    end_pose = key_pose(n);
+
+    if (n == 0)
+        return;
+
+    pose rest = key_pose(0);
+    add_phase(rest, rest, rest_hold, MOVER_EASE_LINEAR, false);
+
+    //forward: rest -> key 1 -> ... -> key n, holding at each key
+    for (size_t i = 1; i <= n; i++)
+    {
+        pose a = key_pose(i - 1);
+        pose b = key_pose(i);
+        add_phase(a, b, keys[i - 1].time, keys[i - 1].ease.value, false);
+        add_phase(b, b, keys[i - 1].hold, MOVER_EASE_LINEAR, false);
+    }
+
+    //back: key n -> ... -> rest, each move being its forward move played backwards
+    if (ping_pong)
+    {
+        for (size_t i = n; i >= 1; i--)
+        {
+            pose a = key_pose(i - 1);
+            pose b = key_pose(i);
+            add_phase(a, b, keys[i - 1].time, keys[i - 1].ease.value, true);
+
+            if (i >= 2)
+                add_phase(a, a, keys[i - 2].hold, MOVER_EASE_LINEAR, false);
+        }
+    }
+}
+
+bool Mover_Motion::moves() const
+{
+    if (spin)
+        return spin_speed != 0;
+
+    return total_time > 0;
+}
+
+f32 Mover_Motion::apply_ease(int ease, f32 u)
+{
+    u = core::clamp(u, 0.0f, 1.0f);
+
+    switch (ease)
+    {
+    case MOVER_EASE_SMOOTH: return u * u * (3.0f - 2.0f * u);
+    case MOVER_EASE_IN:     return u * u;
+    case MOVER_EASE_OUT:    return u * (2.0f - u);
+    default:                return u;
+    }
+}
+
+core::matrix4 Mover_Motion::pose_matrix(const pose& p) const
+{
+    //v -> R(v - pivot) + pivot + offset
+    core::matrix4 m;
+    m.setRotationDegrees(p.rotation);
+
+    core::vector3df rotated_pivot = pivot;
+    m.rotateVect(rotated_pivot);
+    m.setTranslation(pivot + p.offset - rotated_pivot);
+
+    return m;
+}
+
+core::matrix4 Mover_Motion::evaluate(f32 seconds) const
+{
+    if (spin)
+    {
+        f32 angle = fmodf(spin_speed * seconds, 360.0f) * core::DEGTORAD;
+
+        core::matrix4 m;
+        m.setRotationAxisRadians(angle, spin_axis);
+
+        core::vector3df rotated_pivot = pivot;
+        m.rotateVect(rotated_pivot);
+        m.setTranslation(pivot - rotated_pivot);
+        return m;
+    }
+
+    if (total_time <= 0)
+        return pose_matrix(end_pose);
+
+    f32 t = fmodf(seconds, total_time);
+    if (t < 0)
+        t += total_time;
+
+    for (const phase& ph : phases)
+    {
+        if (t < ph.duration || &ph == &phases.back())
+        {
+            f32 u = ph.duration > 0 ? t / ph.duration : 1.0f;
+            f32 s = ph.reversed ? apply_ease(ph.ease, 1.0f - u) : apply_ease(ph.ease, u);
+
+            pose p;
+            p.offset = ph.a.offset + (ph.b.offset - ph.a.offset) * s;
+            p.rotation = ph.a.rotation + (ph.b.rotation - ph.a.rotation) * s;
+            return pose_matrix(p);
+        }
+        t -= ph.duration;
+    }
+
+    return core::matrix4();
+}
+
+//=======================================================
+//  Mover_Animator
+//
+
+//Drives a mover's CMeshSubsetSceneNode from a Mover_Motion, timed from the first frame it runs.
 class Mover_Animator : public scene::ISceneNodeAnimator
 {
 public:
-    Mover_Animator(const core::vector3df& pivot_, const core::vector3df& axis_, f32 degrees_per_second)
-        : pivot(pivot_), axis(axis_), speed(degrees_per_second)
-    {
-        if (axis.getLengthSQ() < 0.000001f)
-            axis = core::vector3df(0, 1, 0);
-        axis.normalize();
-    }
+    Mover_Animator(const Mover_Motion& motion_) : motion(motion_) {}
 
     virtual void animateNode(scene::ISceneNode* node, u32 timeMs) override
     {
@@ -1084,32 +1260,48 @@ public:
         }
 
         f32 t = (timeMs - start_time) * 0.001f;
-        f32 angle = fmodf(speed * t, 360.0f) * core::DEGTORAD;
-
-        //rotation about the pivot: R, then translate so the pivot stays put
-        core::matrix4 m;
-        m.setRotationAxisRadians(angle, axis);
-
-        core::vector3df rotated_pivot = pivot;
-        m.rotateVect(rotated_pivot);
-        m.setTranslation(pivot - rotated_pivot);
-
-        ((scene::CMeshSubsetSceneNode*)node)->setMoverTransform(m);
+        ((scene::CMeshSubsetSceneNode*)node)->setMoverTransform(motion.evaluate(t));
     }
 
     virtual scene::ISceneNodeAnimator* createClone(scene::ISceneNode* node, scene::ISceneManager* newManager = 0) override
     {
-        return new Mover_Animator(pivot, axis, speed);
+        return new Mover_Animator(motion);
     }
 
 private:
-    core::vector3df pivot;
-    core::vector3df axis;
-    f32 speed;
+    Mover_Motion motion;
 
     u32 start_time = 0;
     bool started = false;
 };
+
+Mover_Motion Reflected_Mover_SceneNode::getMotion() const
+{
+    Mover_Motion motion;
+    core::vector3df pivot = getAbsolutePosition();
+
+    if (mode.value == MOVER_SPIN)
+    {
+        motion.set_spin(pivot, spin_axis, spin_speed);
+    }
+    else
+    {
+        //TEMP: the Keys list doesn't show in properties yet, so a keyed mover with no keys
+        //rises 128 units and back, to test the motion. Remove once keys can be edited.
+        if (keys.empty())
+        {
+            std::vector<mover_keyframe> test_keys(1);
+            test_keys[0].offset = core::vector3df(0, 128, 0);
+            test_keys[0].time = 2.0f;
+            test_keys[0].hold = 1.0f;
+            motion.set_keys(pivot, test_keys, rest_hold, mode.value == MOVER_PING_PONG);
+        }
+        else
+            motion.set_keys(pivot, keys, rest_hold, mode.value == MOVER_PING_PONG);
+    }
+
+    return motion;
+}
 
 void Reflected_Mover_SceneNode::onSceneInit()
 {
@@ -1122,9 +1314,10 @@ void Reflected_Mover_SceneNode::onSceneInit()
     mover_node->removeAnimators();
     mover_node->setMoverTransform(core::matrix4());
 
-    if (spin_speed != 0)
+    Mover_Motion motion = getMotion();
+    if (motion.moves())
     {
-        Mover_Animator* anim = new Mover_Animator(getAbsolutePosition(), spin_axis, spin_speed);
+        Mover_Animator* anim = new Mover_Animator(motion);
         mover_node->addAnimator(anim);
         anim->drop();
     }

@@ -116,6 +116,81 @@ public:
 //Moves the mover brushes attached to it (geo_element::mover_uid == UID()). Its position is the
 //pivot. In the final scene it attaches a Mover_Animator to its mesh node (GeometryStack::getMoverNode),
 //so all the motion state lives with the mesh node and is removed with it.
+enum { MOVER_SPIN = 0, MOVER_LOOP = 1, MOVER_PING_PONG = 2 };
+enum { MOVER_EASE_LINEAR = 0, MOVER_EASE_SMOOTH = 1, MOVER_EASE_IN = 2, MOVER_EASE_OUT = 3 };
+
+struct Mover_Mode_Option
+{
+    int value = MOVER_SPIN;
+    REFLECT_MULTI_CHOICE()
+};
+
+struct Mover_Ease_Option
+{
+    int value = MOVER_EASE_SMOOTH;
+    REFLECT_MULTI_CHOICE()
+};
+
+//One key of a mover's motion. The pose is relative to rest: offset is a translation, rotation is
+//in degrees (Irrlicht euler order, as a node's rotation) about the mover's pivot. Rotation is
+//interpolated per component, so a key can turn by more than 180 degrees.
+//time = seconds to move here from the previous key (or from rest), hold = seconds to wait once here.
+struct mover_keyframe
+{
+    core::vector3df offset = core::vector3df(0, 0, 0);
+    core::vector3df rotation = core::vector3df(0, 0, 0);
+    f32 time = 1.0f;
+    f32 hold = 0.0f;
+    Mover_Ease_Option ease;     //easing of the move into this key
+
+    REFLECT()
+};
+
+//A mover's motion as a function of time: the transform to apply to its mesh (rest = identity).
+//Built from the node's settings, owned by its animator, and usable on its own (eg editor preview).
+//  spin:      rotates continuously about an axis through the pivot
+//  loop:      rest -> key 1 -> ... -> key n, then starts again from rest
+//  ping-pong: rest -> key 1 -> ... -> key n -> ... -> key 1 -> rest, and again
+class Mover_Motion
+{
+public:
+    void set_spin(const core::vector3df& pivot, const core::vector3df& axis, f32 degrees_per_second);
+    void set_keys(const core::vector3df& pivot, const std::vector<mover_keyframe>& keys, f32 rest_hold, bool ping_pong);
+
+    bool moves() const;
+    core::matrix4 evaluate(f32 seconds) const;
+
+private:
+    struct pose
+    {
+        core::vector3df offset;
+        core::vector3df rotation;
+    };
+
+    //a move from a to b (a hold has a == b). A reversed phase plays the a -> b curve backwards.
+    struct phase
+    {
+        pose a;
+        pose b;
+        f32 duration;
+        int ease;
+        bool reversed;
+    };
+
+    core::matrix4 pose_matrix(const pose& p) const;
+    static f32 apply_ease(int ease, f32 u);
+
+    core::vector3df pivot;
+
+    bool spin = false;
+    core::vector3df spin_axis = core::vector3df(0, 1, 0);
+    f32 spin_speed = 0;
+
+    std::vector<phase> phases;
+    f32 total_time = 0;
+    pose end_pose = pose{ core::vector3df(0,0,0), core::vector3df(0,0,0) };     //used if the keys take no time
+};
+
 class Reflected_Mover_SceneNode : public Reflected_Sprite_SceneNode
 {
 public:
@@ -126,9 +201,18 @@ public:
     virtual bool onActionButton(const std::string& name) override;
     virtual void preEdit() override;
 
+    //This node's motion, pivoting about its position
+    Mover_Motion getMotion() const;
+
+    Mover_Mode_Option mode;
+
     //Spin: rotates continuously about spin_axis, through the node's position
     core::vector3df spin_axis = core::vector3df(0, 1, 0);
     f32 spin_speed = 45.0f;     //degrees per second, 0 = doesn't move
+
+    //Loop / Ping-Pong
+    f32 rest_hold = 0.0f;       //seconds to wait at rest before each cycle
+    std::vector<mover_keyframe> keys;
 
     //The brushes this node moves (refreshed from the brushes in preEdit). Choose opens the Select
     //Brushes window: the chosen (added) brushes become movers moved by this node, and brushes it no
