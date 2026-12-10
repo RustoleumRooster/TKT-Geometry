@@ -47,6 +47,15 @@ public:
     bool control_vertex_selected = false;
     bool bSelected = false;
 
+    //Mover (door, platform...): behaves like an added brush, but is excluded from all clipping:
+    //it is never clipped against the scene, and never clips or is used to clip anything else
+    bool b_mover = false;
+
+    //Which mover this element's faces belong to in the final mesh, -1 for static geometry.
+    //For now each mover element is its own mover; grouping several elements into one mover
+    //only needs to change this.
+    int mover_id() const { return b_mover ? element_id : -1; }
+
     polyfold brush;
     polyfold geometry;
 
@@ -106,6 +115,7 @@ public:
     void subtract();
     void add_semisolid();
     void add_plane();
+    void add_mover(); //an added brush excluded from all clipping (see geo_element::b_mover)
     //Runs the CSG, then regenerates everything derived from it (including rebuild_materials)
     void rebuild_geometry(bool = false);
 
@@ -134,6 +144,11 @@ public:
 
     void buildSceneNode(bool finalMesh, int light_mode);
     scene::CMeshSceneNode* getMeshNode() { return my_MeshNode; }
+
+    //Final mesh only: the scene node that renders a mover's buffers (a child of the mesh node,
+    //so moving it moves the mover). NULL in the edit mesh, or if the mover has no faces.
+    scene::ISceneNode* getMoverNode(int mover_id);
+
     void setFinalMeshDirty(bool dirty = true) { final_mesh_dirty = dirty; }
 
     triangle_holder* get_triangles_for_face(int f_i);
@@ -211,6 +226,14 @@ private:
     int new_geometry_material_group = 0;
 
     scene::CMeshSceneNode* my_MeshNode = NULL;
+
+    //children of my_MeshNode, removed with it
+    struct mover_node_entry
+    {
+        int mover_id;
+        scene::CMeshSubsetSceneNode* node;
+    };
+    std::vector<mover_node_entry> mover_nodes;
 
     bool final_mesh_dirty = false;
     bool b_isEditNode = true;

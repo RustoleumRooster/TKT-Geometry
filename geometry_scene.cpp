@@ -46,6 +46,12 @@ using namespace std;
 //================================================================
 // Geometry Scene File IO
 //
+// Geometry files start with GEOMETRY_FILE_MAGIC (8 bytes) + u32 version.
+// Files from before the header (version 0) start straight with the reflected geometry_scene.
+//  version 1: after the reflected geometry_scene, u32 count + that many mover element ids (geo_element::b_mover)
+
+static const char GEOMETRY_FILE_MAGIC[8] = { 'T','K','T','G','E','O','M','\0' };
+static const u32 GEOMETRY_FILE_VERSION = 1;
 
 class SceneCoordinator;
 
@@ -310,9 +316,26 @@ bool Geometry_Scene_File_IO::SerializeGeometryToFile(geometry_scene* geo_scene, 
         return false;
     }
 
+    u32 version = GEOMETRY_FILE_VERSION;
+    wf.write(GEOMETRY_FILE_MAGIC, 8);
+    wf.write((char*)&version, sizeof(u32));
+
     reflect::TypeDescriptor_Struct* typeDescriptor = (reflect::TypeDescriptor_Struct*)reflect::TypeResolver<geometry_scene>::get();
 
     typeDescriptor->serialize(wf, geo_scene);
+
+    //version 1: mover element ids
+    {
+        std::vector<int> movers;
+        for (const geo_element& el : geo_scene->geometry_stack->elements)
+            if (el.b_mover)
+                movers.push_back(el.element_id);
+
+        u32 n = movers.size();
+        wf.write((char*)&n, sizeof(u32));
+        for (int id : movers)
+            wf.write((char*)&id, sizeof(int));
+    }
 
     wf.close();
     if (!wf.good())
@@ -337,11 +360,51 @@ bool Geometry_Scene_File_IO::DeserializeGeometryFromFile(geometry_scene* geo_sce
     if (ReadTextures(tex_fname, texture_paths) == false)
         return false;
 
+    //Files from before the header start straight with geometry_scene::base_type (a small int),
+    //which can't match the magic; they load as version 0
+    u32 version = 0;
+    {
+        char magic[8] = {};
+        rf.read(magic, sizeof(magic));
+
+        if (rf && memcmp(magic, GEOMETRY_FILE_MAGIC, sizeof(magic)) == 0)
+            rf.read((char*)&version, sizeof(u32));
+        else
+        {
+            rf.clear();
+            rf.seekg(0);
+        }
+    }
+
+    if (version > GEOMETRY_FILE_VERSION)
+    {
+        cout << fname.c_str() << ": file version " << version << " is newer than this editor reads ("
+            << GEOMETRY_FILE_VERSION << ")\n";
+        return false;
+    }
+
     reflect::TypeDescriptor_Struct* typeDescriptor = (reflect::TypeDescriptor_Struct*)reflect::TypeResolver<geometry_scene>::get();
 
     typeDescriptor->deserialize(rf, geo_scene);
 
     GeometryStack* geometry_stack = geo_scene->geometry_stack;
+
+    for (geo_element& el : geometry_stack->elements)
+        el.b_mover = false;
+
+    if (version >= 1)
+    {
+        u32 n = 0;
+        rf.read((char*)&n, sizeof(u32));
+        for (u32 i = 0; i < n && rf; i++)
+        {
+            int id;
+            rf.read((char*)&id, sizeof(int));
+            if (geo_element* el = geometry_stack->get_element_by_id(id))
+                el->b_mover = true;
+        }
+    }
+
     geometry_stack->initialize(geo_scene);
 
     for (int i = 1; i < geometry_stack->elements.size(); i++)

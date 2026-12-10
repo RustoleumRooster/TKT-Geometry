@@ -285,6 +285,37 @@ void GeometryStack::add()
         this->rebuild_geometry(true);
 }
 
+void GeometryStack::add_mover()
+{
+    geo_element geo = elements[0];
+    const polyfold& pf = geo.brush;
+    geo.type = GEO_ADD;
+    geo.b_mover = true;
+
+    for (poly_face& face : geo.brush.faces)
+    {
+        face.element_id = element_id_incrementer;
+    }
+
+    const TextureInfo* tex = TexturePicker_Tool::getCurrentTexture();
+    io::path path = tex->name;
+
+    for (poly_surface& s : geo.surfaces)
+    {
+        s.texture_name = path;
+        s.material_group = new_geometry_material_group;
+    }
+    geo.reverse_index.resize(pf.faces.size());
+
+    geo.element_id = element_id_incrementer;
+    element_id_incrementer++;
+
+    this->elements.push_back(geo);
+
+    if (this->progressive_build)
+        this->rebuild_geometry(true);
+}
+
 void GeometryStack::add_plane()
 {
     //this->WriteGeometryToFile("backup.pol");
@@ -404,6 +435,7 @@ void GeometryStack::build_intersecting_target(const polyfold& pf, polyfold& out)
     {
 
         if (this->elements[j].has_geometry() &&
+            !this->elements[j].b_mover &&
             (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
             BoxIntersectsWithBox(pf.bbox, this->elements[j].brush.bbox))
         {
@@ -580,6 +612,16 @@ void GeometryStack::rebuild_geometry(bool only_build_new_geometry)
 
     for (int i = build_start; i < this->elements.size(); i++)
     {
+        // Movers keep their whole brush as geometry, whatever the base type or surrounding brushes.
+        // This must come before the empty-geometry paths below, which would otherwise apply
+        // (an add with nothing to touch on a solid base, or one buried inside solid space)
+        if (this->elements[i].b_mover)
+        {
+            this->elements[i].brush.make_convex();
+            this->elements[i].geometry = this->elements[i].brush;
+            continue;
+        }
+
         if (!(this->elements[i].type == GEO_SUBTRACT || this->elements[i].type == GEO_ADD))
             continue;
 
@@ -591,6 +633,7 @@ void GeometryStack::rebuild_geometry(bool only_build_new_geometry)
         {
 
             if (this->elements[j].has_geometry() &&
+                !this->elements[j].b_mover &&
                 (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
                 BoxIntersectsWithBox(this->elements[i].brush.bbox, this->elements[j].brush.bbox))
             {
@@ -706,7 +749,7 @@ void GeometryStack::rebuild_geometry(bool only_build_new_geometry)
 
     for (int i = build_start; i < this->elements.size(); i++)
     {
-        if (this->elements[i].type != GEO_SEMISOLID)
+        if (this->elements[i].type != GEO_SEMISOLID || this->elements[i].b_mover)
             continue;
 
         std::vector<polyfold*> polies;
@@ -716,6 +759,7 @@ void GeometryStack::rebuild_geometry(bool only_build_new_geometry)
         for (int j = 1; j < i; j++)
         {
             if (this->elements[j].has_geometry() &&
+                !this->elements[j].b_mover &&
                 (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
                 BoxIntersectsWithBox(this->elements[i].brush.bbox, this->elements[j].brush.bbox))
             {
@@ -873,6 +917,7 @@ void GeometryStack::intersect_active_brush()
     for (int j = 1; j < this->elements.size(); j++)
     {
         if (this->elements[j].has_geometry() &&
+            !this->elements[j].b_mover &&
             (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
             BoxIntersectsWithBox(cube.bbox, this->elements[j].brush.bbox))
         {
@@ -941,6 +986,7 @@ void GeometryStack::clip_active_brush()
     for (int j = 1; j < this->elements.size(); j++)
     {
         if (this->elements[j].has_geometry() &&
+            !this->elements[j].b_mover &&
             (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
             BoxIntersectsWithBox(cube.bbox, this->elements[j].brush.bbox))
         {
@@ -998,6 +1044,7 @@ void GeometryStack::clip_active_brush_plane_geometry()
     for (int j = 1; j < this->elements.size(); j++)
     {
         if (this->elements[j].has_geometry() &&
+            !this->elements[j].b_mover &&
             (this->elements[j].type == GEO_SUBTRACT || this->elements[j].type == GEO_ADD) &&
             BoxIntersectsWithBox(cube.bbox, this->elements[j].brush.bbox))
         {
@@ -1064,6 +1111,7 @@ void GeometryStack::capture_active_brush_clip(int op, clip_debug_capture& captur
         }
 
         if (other.has_geometry() &&
+            !other.b_mover &&
             (other.type == GEO_SUBTRACT || other.type == GEO_ADD) &&
             BoxIntersectsWithBox(brush.bbox, bbox))
         {
@@ -1126,6 +1174,7 @@ void GeometryStack::clear_scene()
         this->my_MeshNode->remove();
         this->my_MeshNode = NULL;
     }
+    this->mover_nodes.clear(); //they were its children
 
     this->rebuild_geometry();
 }
@@ -1430,6 +1479,16 @@ void  GeometryStack::GetGeometryLoopLines(LineHolder& lines0, LineHolder& lines1
 
 }
 
+scene::ISceneNode* GeometryStack::getMoverNode(int mover_id)
+{
+    for (const mover_node_entry& e : mover_nodes)
+    {
+        if (e.mover_id == mover_id)
+            return e.node;
+    }
+    return NULL;
+}
+
 void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
 {
     video::IVideoDriver* driver = device->getVideoDriver();
@@ -1439,8 +1498,7 @@ void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
     if (my_MeshNode)
         my_MeshNode->remove();
     my_MeshNode = NULL;
-
-    
+    mover_nodes.clear(); //they were its children
 
     if (finalMesh) //final mesh
     {
@@ -1460,6 +1518,19 @@ void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
         }
 
         my_MeshNode->copyMaterials();
+
+        //Movers: their buffers stay in the mesh (so every face / buffer index stays valid), but
+        //the mesh node skips them and a child node per mover draws them with its own transform
+        for (const MeshNode_Interface_Final::Mover_Buffers& mb : final_meshnode_interface.mover_buffers)
+        {
+            for (u32 b : mb.buffers)
+                my_MeshNode->setBufferHidden(b, true);
+
+            scene::CMeshSubsetSceneNode* node = new scene::CMeshSubsetSceneNode(my_MeshNode, mb.buffers, SceneManager);
+            node->drop(); //the mesh node holds it
+
+            mover_nodes.push_back(mover_node_entry{ mb.mover_id, node });
+        }
     }
     else //edit mesh
     {

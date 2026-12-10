@@ -7,6 +7,7 @@
 
 #include "IMeshSceneNode.h"
 #include "IMesh.h"
+#include <vector>
 
 struct TextureInfo;
 
@@ -84,6 +85,17 @@ namespace scene
 		virtual bool removeChild(ISceneNode* child);
 		void SetBox (core::aabbox3df box);
 		void setWireFrame(bool bWire) {this->bWireframe=bWire; }
+		bool isWireFrame() const { return bWireframe; }
+
+		//A hidden buffer is skipped by render(); another node draws it instead (eg a
+		//CMeshSubsetSceneNode child). The render_special / render_with_material passes still draw it.
+		void setBufferHidden(u32 buffer_i, bool hidden);
+		bool isBufferHidden(u32 buffer_i) const { return buffer_i < HiddenBuffers.size() && HiddenBuffers[buffer_i]; }
+		void clearHiddenBuffers() { HiddenBuffers.clear(); }
+
+		//render(), then render() on every CMeshSubsetSceneNode child: for passes that draw this
+		//node directly instead of going through the scene manager
+		void render_with_subsets();
 
 
 		//void setSelected();
@@ -101,6 +113,7 @@ namespace scene
 	protected:
 
 		core::array<video::SMaterial> Materials;
+		std::vector<bool> HiddenBuffers;
 		core::aabbox3d<f32> Box;
 		video::SMaterial ReadOnlyMaterial;
 
@@ -113,6 +126,37 @@ namespace scene
 
 		static video::SColor m_unique_color;
         static video::ITexture* m_color_tex;
+	};
+
+	//Renders some of the buffers of a CMeshSceneNode with its own transform, using that node's
+	//mesh and materials (so lightmaps and material changes on it apply here too). It is made a
+	//child of the source node: it is removed with it, and shares its visibility.
+	//Used for movers: the final mesh keeps all its buffers, and each mover renders its own.
+	class CMeshSubsetSceneNode : public ISceneNode
+	{
+	public:
+
+		static const ESCENE_NODE_TYPE NODE_TYPE = (ESCENE_NODE_TYPE)MAKE_IRR_ID('m', 's', 'u', 'b');
+
+		CMeshSubsetSceneNode(CMeshSceneNode* source, const std::vector<u32>& buffers, ISceneManager* mgr, s32 id = -1);
+
+		virtual void OnRegisterSceneNode();
+		virtual void render();
+
+		virtual const core::aabbox3d<f32>& getBoundingBox() const { return Box; }
+
+		virtual u32 getMaterialCount() const { return (u32)Buffers.size(); }
+		virtual video::SMaterial& getMaterial(u32 i);
+
+		virtual ESCENE_NODE_TYPE getType() const { return NODE_TYPE; }
+
+		const std::vector<u32>& getBuffers() const { return Buffers; }
+
+	protected:
+
+		CMeshSceneNode* Source; //the parent: not grabbed
+		std::vector<u32> Buffers;
+		core::aabbox3d<f32> Box;
 	};
 
 } // end namespace scene

@@ -171,7 +171,7 @@ void WaterSurface_SceneNode::render()
     //SceneManager->clearAllRegisteredNodesForRendering();
     //SceneManager->drawAll();
 
-    geo_scene->getMeshNode()->render();
+    geo_scene->getMeshNode()->render_with_subsets();
 
     this->setVisible(true);
     IsWaterReflectionPass = false;
@@ -203,7 +203,7 @@ void WaterSurface_SceneNode::render()
     //geo_scene->getMeshNode()->render_with_material(some_material);
 
     //just render geometry using the normal lightmaps+clipping material 
-    geo_scene->getMeshNode()->render();
+    geo_scene->getMeshNode()->render_with_subsets();
 
 
     //================
@@ -478,7 +478,7 @@ void MySkybox_SceneNode::render()
 
     
 
-    geo_scene->getMeshNode()->render();
+    geo_scene->getMeshNode()->render_with_subsets();
 
     device->getSceneManager()->setActiveCamera(fp_camera);
 

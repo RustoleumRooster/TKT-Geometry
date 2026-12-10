@@ -71,6 +71,16 @@ void do_add_semisolid_geometry()
     }
 }
 
+void do_add_mover_geometry()
+{
+    geometry_scene* g_scene = gs_coordinator->current_scene();
+
+    if(g_scene)
+    {
+        g_scene->geoNode()->add_mover();
+    }
+}
+
 void do_intersect_brush()
 {
     geometry_scene* g_scene = gs_coordinator->current_scene();
@@ -258,6 +268,8 @@ void OnMenuItemSelected(IGUIContextMenu* menu)
         break;
     case GUI_ID_SCENE_INSTANCES_RIGHTCLICK_MENU_ITEM_RENAME:
     case GUI_ID_SCENE_INSTANCES_RIGHTCLICK_MENU_ITEM_DELETE:
+    case GUI_ID_LIGHT_SYSTEM_RIGHTCLICK_MENU_ITEM_DELETE_MODULE:
+        if (ContextMenuOwner)
         {
             SEvent event;
             event.EventType = EET_GUI_EVENT;
@@ -449,6 +461,9 @@ bool MyEventReceiver::OnEvent(const SEvent& event)
                      case GUI_ID_BUTTON_SEMISOLID:
                         do_add_semisolid_geometry();
                         //std::cout<<"Add Semisolid Geometry\n";
+                        break;
+                    case GUI_ID_BUTTON_MOVER:
+                        do_add_mover_geometry();
                         break;
                     case GUI_ID_BUTTON_INTERSECT:
                         do_intersect_brush();
@@ -877,6 +892,9 @@ void GUI_layout::menu_layout()
 
     image = driver->getTexture("semisolid_icon.png");
     bar->addButton(GUI_ID_BUTTON_SEMISOLID, 0, L"Add Semisolid Geometry", image, 0, false, false);
+
+    image = driver->getTexture("add_icon_blue.png");
+    bar->addButton(GUI_ID_BUTTON_MOVER, 0, L"Add Mover", image, 0, false, false);
 
     image = driver->getTexture("intersect_icon.png");
     bar->addButton(GUI_ID_BUTTON_INTERSECT, 0, L"Intersect Red Brush", image, 0, false, false);

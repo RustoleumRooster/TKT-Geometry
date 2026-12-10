@@ -100,7 +100,8 @@ public:
     bool bMouseDown = false;
 };
 
-class LM_System_Panel : public TestPanel_2D
+//also an IEventReceiver, so its context menu (ContextMenuOwner) can send the selected item back here
+class LM_System_Panel : public TestPanel_2D, public irr::IEventReceiver
 {
 public:
     LM_System_Panel(gui::IGUIEnvironment* environment, video::IVideoDriver* driver, gui::IGUIElement* parent, LM_Viewer_Window* win, s32 id, core::rect<s32> rectangle);
@@ -294,12 +295,18 @@ public:
     //  drag from a connected input to empty space:        disconnect it
     //  right-click an input:                              disconnect it
     //  right-click an output:                             disconnect everything it feeds
+    //  right-click a module:                              context menu (Delete Module(s)); an
+    //                                                     unselected module is selected first
     //
     void begin_port_drag(Hookup_GUI_Element* from, vector2di pos);
     void update_port_drag(vector2di pos);
     void end_port_drag(vector2di pos);
     void graph_right_click(vector2di pos);
     Hookup_GUI_Element* find_hookup_at(vector2di pos);
+    Module_GUI_Element* find_module_at(vector2di pos);
+
+    //deletes the selected modules the presenter allows, and rebuilds the graph view
+    void delete_selected_modules();
 
     //rebuilds the graph view at the next LM_System_Panel::render. Never rebuild directly from
     //a graph element's OnEvent: the rebuild destroys every graph element, including the caller

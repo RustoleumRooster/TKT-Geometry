@@ -16,6 +16,7 @@ using namespace irr;
 using namespace gui;
 
 extern IrrlichtDevice* device;
+extern IEventReceiver* ContextMenuOwner;
 
 Light_System_Base* Light_System_Tool::base = NULL;
 multi_tool_panel* Light_System_Tool::panel = NULL;
@@ -621,6 +622,9 @@ void LM_System_Panel::Initialize(geometry_scene* geo_scene)
 
 LM_System_Panel::~LM_System_Panel()
 {
+    if (ContextMenuOwner == static_cast<IEventReceiver*>(this))
+        ContextMenuOwner = NULL;
+
     //if (uv_scene)
     //    delete uv_scene;
 }
@@ -815,8 +819,21 @@ void LM_System_Panel::render()
     driver->setRenderTarget(0, true, true, video::SColor(0, 0, 0, 0));
 }
 
+//from the graph context menu (Light_System_Base::graph_right_click), via edit_env's
+//OnMenuItemSelected -> ContextMenuOwner -> TestPanel_2D::OnEvent
 void LM_System_Panel::OnMenuItemSelected(IGUIContextMenu* menu)
 {
+    if (!m_base || !menu)
+        return;
+
+    switch (menu->getItemCommandId(menu->getSelectedItem()))
+    {
+    case GUI_ID_LIGHT_SYSTEM_RIGHTCLICK_MENU_ITEM_DELETE_MODULE:
+        m_base->delete_selected_modules();
+        break;
+    default:
+        break;
+    }
 }
 
 
@@ -1259,6 +1276,64 @@ Hookup_GUI_Element* Light_System_Base::find_hookup_at(vector2di pos)
     return find_hookup_in(m_panel->system_gui_element, pos);
 }
 
+//the topmost module element under pos (later children draw on top). Each module element sits
+//inside its node's base element (build_node_element), a child of the system element
+Module_GUI_Element* Light_System_Base::find_module_at(vector2di pos)
+{
+    if (!m_panel || !m_panel->system_gui_element || !m_panel->getViewPanel())
+        return NULL;
+
+    if (!m_panel->getViewPanel()->getAbsoluteClippingRect().isPointInside(pos))
+        return NULL;
+
+    Module_GUI_Element* found = NULL;
+    const core::list<IGUIElement*>& bases = m_panel->system_gui_element->getChildren();
+    for (core::list<IGUIElement*>::ConstIterator it = bases.begin(); it != bases.end(); ++it)
+    {
+        if (!(*it)->isVisible())
+            continue;
+
+        const core::list<IGUIElement*>& children = (*it)->getChildren();
+        for (core::list<IGUIElement*>::ConstIterator jt = children.begin(); jt != children.end(); ++jt)
+        {
+            Module_GUI_Element* m = dynamic_cast<Module_GUI_Element*>(*jt);
+            if (m && m->isVisible() && m->getAbsolutePosition().isPointInside(pos))
+                found = m;
+        }
+    }
+    return found;
+}
+
+void Light_System_Base::delete_selected_modules()
+{
+    tkt_graph_presenter* gp = graph();
+    if (!gp)
+        return;
+
+    std::vector<tkt_graph_node*> sel;
+    gp->get_selected_nodes(sel);
+
+    //remove_node also deletes neighbouring transition nodes, which are never selected
+    //(they're hidden), so the copied selection can't go stale
+    bool removed = false;
+    for (tkt_graph_node* node : sel)
+        if (gp->remove_node(node))
+            removed = true;
+
+    if (!removed)
+        return;
+
+    //rebuild now rather than at the next render: until then the graph elements would still
+    //point at the deleted modules' ports. Safe here, since this comes from the context
+    //menu, not from a graph element's OnEvent
+    request_graph_rebuild(); //moves focus off the graph elements
+    if (cached_texts[0] && m_panel && m_panel->hooked_up())
+    {
+        graph_dirty = false;
+        rebuild_graph_view();
+    }
+}
+
 void Light_System_Base::begin_port_drag(Hookup_GUI_Element* from, vector2di pos)
 {
     drag_from = from;
@@ -1322,7 +1397,30 @@ void Light_System_Base::graph_right_click(vector2di pos)
 
     Hookup_GUI_Element* h = find_hookup_at(pos);
     if (!h)
+    {
+        Module_GUI_Element* mod = find_module_at(pos);
+        if (!mod || !mod->m_node)
+            return;
+
+        //the menu acts on the selection: right-clicking outside it selects just that module
+        if (!graph()->is_selected(mod->m_node))
+            graph()->select(mod->m_node, false);
+
+        std::vector<tkt_graph_node*> sel;
+        graph()->get_selected_nodes(sel);
+
+        int n_removable = 0;
+        for (tkt_graph_node* node : sel)
+            if (graph()->can_remove_node(node))
+                n_removable++;
+
+        std::wstring txt = n_removable > 1 ? L"Delete " + std::to_wstring(n_removable) + L" Modules" : std::wstring(L"Delete Module");
+
+        gui::IGUIContextMenu* menu = env->addContextMenu(core::rect<s32>(pos, core::vector2di(256, 256)), 0, -1);
+        menu->addItem(txt.c_str(), GUI_ID_LIGHT_SYSTEM_RIGHTCLICK_MENU_ITEM_DELETE_MODULE, n_removable > 0, false, false, false);
+        ContextMenuOwner = m_panel;
         return;
+    }
 
     if (h->is_input)
     {

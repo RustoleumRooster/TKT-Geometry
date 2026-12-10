@@ -255,7 +255,7 @@ void CMeshSceneNode::render()
 		for (u32 i=0; i<Mesh->getMeshBufferCount(); ++i)
 		{
 			scene::IMeshBuffer* mb = Mesh->getMeshBuffer(i);
-			if (mb)
+			if (mb && !isBufferHidden(i))
 			{
 
 				video::SMaterial& material = ReadOnlyMaterials ? mb->getMaterial() : Materials[i];
@@ -282,7 +282,8 @@ void CMeshSceneNode::render()
 
         for (u32 g=0; g<Mesh->getMeshBufferCount(); ++g)
         {
-            driver->drawMeshBuffer(Mesh->getMeshBuffer(g));
+			if (!isBufferHidden(g))
+				driver->drawMeshBuffer(Mesh->getMeshBuffer(g));
         }
 	}
 
@@ -334,6 +335,28 @@ void CMeshSceneNode::render()
 				driver->drawMeshBuffer(Mesh->getMeshBuffer(g));
 			}
 		}
+	}
+}
+
+void CMeshSceneNode::setBufferHidden(u32 buffer_i, bool hidden)
+{
+	if (buffer_i >= HiddenBuffers.size())
+	{
+		if (!hidden)
+			return;
+		HiddenBuffers.resize(buffer_i + 1, false);
+	}
+	HiddenBuffers[buffer_i] = hidden;
+}
+
+void CMeshSceneNode::render_with_subsets()
+{
+	render();
+
+	for (core::list<ISceneNode*>::Iterator it = Children.begin(); it != Children.end(); ++it)
+	{
+		if ((*it)->getType() == CMeshSubsetSceneNode::NODE_TYPE && (*it)->isVisible())
+			(*it)->render();
 	}
 }
 
@@ -584,6 +607,122 @@ ISceneNode* CMeshSceneNode::clone(ISceneNode* newParent, ISceneManager* newManag
 	if (newParent)
 		nb->drop();
 	return nb;
+}
+
+
+//=====================================================================
+// CMeshSubsetSceneNode
+
+CMeshSubsetSceneNode::CMeshSubsetSceneNode(CMeshSceneNode* source, const std::vector<u32>& buffers, ISceneManager* mgr, s32 id)
+	: ISceneNode(source, mgr, id), Source(source), Buffers(buffers)
+{
+	#ifdef _DEBUG
+	setDebugName("CMeshSubsetSceneNode");
+	#endif
+
+	IMesh* mesh = Source ? Source->getMesh() : NULL;
+	bool first = true;
+
+	for (u32 b : Buffers)
+	{
+		if (!mesh || b >= mesh->getMeshBufferCount())
+			continue;
+
+		const core::aabbox3df& bb = mesh->getMeshBuffer(b)->getBoundingBox();
+		if (first)
+			Box = bb;
+		else
+			Box.addInternalBox(bb);
+		first = false;
+	}
+}
+
+video::SMaterial& CMeshSubsetSceneNode::getMaterial(u32 i)
+{
+	if (Source && i < Buffers.size())
+		return Source->getMaterial(Buffers[i]);
+
+	return ISceneNode::getMaterial(i);
+}
+
+void CMeshSubsetSceneNode::OnRegisterSceneNode()
+{
+	if (!IsVisible || !Source || !Source->getMesh())
+		return;
+
+	video::IVideoDriver* driver = SceneManager->getVideoDriver();
+	IMesh* mesh = Source->getMesh();
+
+	bool solid = false;
+	bool transparent = false;
+
+	for (u32 b : Buffers)
+	{
+		if (b >= mesh->getMeshBufferCount())
+			continue;
+
+		video::IMaterialRenderer* rnd = driver->getMaterialRenderer(Source->getMaterial(b).MaterialType);
+
+		if (rnd && rnd->isTransparent())
+			transparent = true;
+		else
+			solid = true;
+	}
+
+	if (solid)
+		SceneManager->registerNodeForRendering(this, scene::ESNRP_SOLID);
+
+	if (transparent)
+		SceneManager->registerNodeForRendering(this, scene::ESNRP_TRANSPARENT);
+
+	ISceneNode::OnRegisterSceneNode();
+}
+
+void CMeshSubsetSceneNode::render()
+{
+	video::IVideoDriver* driver = SceneManager->getVideoDriver();
+
+	if (!Source || !Source->getMesh() || !driver)
+		return;
+
+	IMesh* mesh = Source->getMesh();
+
+	driver->setTransform(video::ETS_WORLD, AbsoluteTransformation);
+
+	if (Source->isWireFrame())
+	{
+		video::SMaterial m;
+		m.Lighting = false;
+		m.Wireframe = true;
+		driver->setMaterial(m);
+
+		for (u32 b : Buffers)
+		{
+			if (b < mesh->getMeshBufferCount())
+				driver->drawMeshBuffer(mesh->getMeshBuffer(b));
+		}
+		return;
+	}
+
+	bool isTransparentPass =
+		SceneManager->getSceneNodeRenderPass() == scene::ESNRP_TRANSPARENT;
+
+	for (u32 b : Buffers)
+	{
+		if (b >= mesh->getMeshBufferCount())
+			continue;
+
+		video::SMaterial& material = Source->getMaterial(b);
+
+		video::IMaterialRenderer* rnd = driver->getMaterialRenderer(material.MaterialType);
+		bool transparent = (rnd && rnd->isTransparent());
+
+		if (transparent == isTransparentPass)
+		{
+			driver->setMaterial(material);
+			driver->drawMeshBuffer(mesh->getMeshBuffer(b));
+		}
+	}
 }
 
 

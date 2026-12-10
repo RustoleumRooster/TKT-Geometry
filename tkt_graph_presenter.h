@@ -169,12 +169,23 @@ public:
 	}
 
 	//==========================================
+	// Removing nodes
+	//
+
+	//only nodes the view shows; the graph cleans up hidden ones along with their neighbours
+	virtual bool can_remove_node(tkt_graph_node* node) { return node_visible(node); }
+
+	//removes and deletes node (dropping it from the selection); false if it can't be removed
+	virtual bool remove_node(tkt_graph_node* /*node*/) { return false; }
+
+	//==========================================
 	// Selection
 	//
 
 	virtual bool is_selected(tkt_graph_node* node) = 0;
 	virtual void select(tkt_graph_node* node, bool shift_toggle) = 0;
 	virtual void clear_selection() = 0;
+	virtual void get_selected_nodes(std::vector<tkt_graph_node*>& nodes) = 0;
 
 	//the view moved node (drag finished)
 	virtual void node_moved(tkt_graph_node* /*node*/) {}
@@ -280,6 +291,21 @@ public:
 	{
 		if (graph)
 			graph->setSelected(std::vector<NodeT*>{});
+	}
+
+	void get_selected_nodes(std::vector<tkt_graph_node*>& nodes) override
+	{
+		if (!graph)
+			return;
+		for (NodeT* sel : graph->getSelected())
+			nodes.push_back(sel);
+	}
+
+	//tkt_graph::remove_node also removes transition nodes that only served node
+	bool remove_node(tkt_graph_node* node) override
+	{
+		return graph && graph->contains(node) && can_remove_node(node)
+			&& graph->remove_node(static_cast<NodeT*>(node));
 	}
 
 	//a selected node's pos is shown in the properties panel, so it has to re-read it

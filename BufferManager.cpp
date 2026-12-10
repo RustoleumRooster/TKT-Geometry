@@ -62,12 +62,13 @@ void MeshNode_Interface_Edit::refresh_material_groups()
             {
                 //video::ITexture* tex_j = driver->getTexture(s->texture_name);
                 TextureInfo* tex_j = TexturePicker_Tool::get_texture_info(s->texture_name);
+                int mover_id = geo_scene->elements[e_i].mover_id();
 
                 bool b = false;
 
                 for (TextureMaterial& tm : materials_used)
                 {
-                    if (tm.texture == tex_j && tm.materialGroup == s->material_group)
+                    if (tm.texture == tex_j && tm.materialGroup == s->material_group && tm.mover_id == mover_id)
                     {
                         b = true;
                         
@@ -83,6 +84,7 @@ void MeshNode_Interface_Edit::refresh_material_groups()
                 {
                     materials_used.push_back(TextureMaterial{ tex_j,s->material_group,0 });
                     TextureMaterial& tm = materials_used[materials_used.size() - 1];
+                    tm.mover_id = mover_id;
 
                     tm.surfaces.push_back(std::pair<int, int>{geo_scene->elements[e_i].element_id, s_i});
                     for (int f_i : s->my_faces)
@@ -1020,6 +1022,8 @@ void MeshNode_Interface_Final::generate_mesh_buffer(SMesh* mesh)
 	this->face_to_mb_end.assign(pf->faces.size(),0);
 	this->face_to_mb_faces.assign(pf->faces.size(),-1);
 
+    this->mover_buffers.clear();
+
     int n_geometry_faces = 0;
     for (int t_i = 0; t_i < get_materials_used().size(); t_i++)
     {
@@ -1212,6 +1216,19 @@ void MeshNode_Interface_Final::generate_mesh_buffer(SMesh* mesh)
         //materials_used[t_i].n_triangles = buffer->getVertexCount() / 3;
 
         mesh->addMeshBuffer(buffer);
+
+        //buffer t_i belongs to a mover
+        if (materials_used[t_i].mover_id != -1)
+        {
+            int m_i = 0;
+            while (m_i < mover_buffers.size() && mover_buffers[m_i].mover_id != materials_used[t_i].mover_id)
+                m_i++;
+
+            if (m_i == mover_buffers.size())
+                mover_buffers.push_back(Mover_Buffers{ materials_used[t_i].mover_id });
+
+            mover_buffers[m_i].buffers.push_back(t_i);
+        }
     }   //material groups (unique textures used)
 
     fill_index_struct_with_offsets(mesh, indices_soa);

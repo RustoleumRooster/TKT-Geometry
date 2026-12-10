@@ -16,6 +16,7 @@ namespace irr
     namespace scene
     {
         class CMeshSceneNode;
+        class CMeshSubsetSceneNode;
     }
 }
 class MyEventReceiver;
@@ -56,6 +57,8 @@ struct TextureMaterial
     TextureInfo* texture;
     int materialGroup;
     int n_faces = 0;
+    int mover_id = -1;                          //geo_element::mover_id() of its faces: a final mesh buffer
+                                                //never mixes movers with each other or with static geometry
     int n_triangles = 0;
 
     bool has_lightmap = false;
@@ -213,6 +216,15 @@ public:
     std::vector<int> mb_buffer;
     std::vector<int> mb_begin;
     std::vector<int> mb_end;
+
+    //The final mesh holds every buffer (static and movers) so all the global face / buffer indexing
+    //stays as it is; these say which buffers each mover owns, so it can render them with its own node.
+    struct Mover_Buffers
+    {
+        int mover_id;
+        std::vector<u32> buffers;
+    };
+    std::vector<Mover_Buffers> mover_buffers;
 
     friend class GeometryStack;
 };
