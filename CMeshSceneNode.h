@@ -152,11 +152,18 @@ namespace scene
 
 		const std::vector<u32>& getBuffers() const { return Buffers; }
 
+		//The vertices are in the source mesh's space, so a mover is placed with a full matrix
+		//(eg a rotation about a pivot) instead of position / rotation / scale, which are ignored.
+		void setMoverTransform(const core::matrix4& m) { MoverTransform = m; }
+		const core::matrix4& getMoverTransform() const { return MoverTransform; }
+		virtual core::matrix4 getRelativeTransformation() const { return MoverTransform; }
+
 	protected:
 
 		CMeshSceneNode* Source; //the parent: not grabbed
 		std::vector<u32> Buffers;
 		core::aabbox3d<f32> Box;
+		core::matrix4 MoverTransform; //identity = rest position
 	};
 
 } // end namespace scene

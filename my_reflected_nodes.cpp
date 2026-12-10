@@ -13,6 +13,7 @@
 #include "ShaderCallbacks.h"
 #include "texture_picker.h"
 #include "heightmap_projection.h"
+#include "brush_selector.h"
 
 using namespace irr;
 using namespace video;
@@ -1044,3 +1045,187 @@ REFLECT_STRUCT2_BEGIN(Reflected_MeshBuffer_AnimatedTexture_SceneNode)
     REFLECT_STRUCT2_MEMBER(ambient)
     INHERIT_FROM(Reflected_MeshBuffer_SceneNode)
 REFLECT_STRUCT2_END()
+
+//============================================================================
+//  Reflected_Mover_SceneNode
+//
+
+REFLECT_STRUCT2_BEGIN(Reflected_Mover_SceneNode)
+    ALIAS("Mover")
+    INHERIT_FROM(Reflected_Sprite_SceneNode)
+    REFLECT_STRUCT2_MEMBER(spin_axis)
+    REFLECT_STRUCT_MEMBER_ALIAS("Spin Axis")
+    REFLECT_STRUCT2_MEMBER(spin_speed)
+    REFLECT_STRUCT_MEMBER_ALIAS("Spin Speed (deg/s)")
+    REFLECT_STRUCT2_MEMBER(Brush)
+REFLECT_STRUCT2_END()
+
+//Drives a mover's CMeshSubsetSceneNode. Rotates it continuously about an axis through the pivot.
+class Mover_Animator : public scene::ISceneNodeAnimator
+{
+public:
+    Mover_Animator(const core::vector3df& pivot_, const core::vector3df& axis_, f32 degrees_per_second)
+        : pivot(pivot_), axis(axis_), speed(degrees_per_second)
+    {
+        if (axis.getLengthSQ() < 0.000001f)
+            axis = core::vector3df(0, 1, 0);
+        axis.normalize();
+    }
+
+    virtual void animateNode(scene::ISceneNode* node, u32 timeMs) override
+    {
+        if (!node || node->getType() != scene::CMeshSubsetSceneNode::NODE_TYPE)
+            return;
+
+        if (!started)
+        {
+            start_time = timeMs;
+            started = true;
+        }
+
+        f32 t = (timeMs - start_time) * 0.001f;
+        f32 angle = fmodf(speed * t, 360.0f) * core::DEGTORAD;
+
+        //rotation about the pivot: R, then translate so the pivot stays put
+        core::matrix4 m;
+        m.setRotationAxisRadians(angle, axis);
+
+        core::vector3df rotated_pivot = pivot;
+        m.rotateVect(rotated_pivot);
+        m.setTranslation(pivot - rotated_pivot);
+
+        ((scene::CMeshSubsetSceneNode*)node)->setMoverTransform(m);
+    }
+
+    virtual scene::ISceneNodeAnimator* createClone(scene::ISceneNode* node, scene::ISceneManager* newManager = 0) override
+    {
+        return new Mover_Animator(pivot, axis, speed);
+    }
+
+private:
+    core::vector3df pivot;
+    core::vector3df axis;
+    f32 speed;
+
+    u32 start_time = 0;
+    bool started = false;
+};
+
+void Reflected_Mover_SceneNode::onSceneInit()
+{
+    scene::CMeshSubsetSceneNode* mover_node = geo_scene->geoNode()->getMoverNode(UID());
+
+    //no brushes attached, or none with any faces
+    if (!mover_node)
+        return;
+
+    mover_node->removeAnimators();
+    mover_node->setMoverTransform(core::matrix4());
+
+    if (spin_speed != 0)
+    {
+        Mover_Animator* anim = new Mover_Animator(getAbsolutePosition(), spin_axis, spin_speed);
+        mover_node->addAnimator(anim);
+        anim->drop();
+    }
+}
+
+void Reflected_Mover_SceneNode::set_brushes(geometry_scene* geo_scene, u64 mover_uid, const std::vector<int>& brushes)
+{
+    //the node could have been deleted while the window was open
+    if (!dynamic_cast<Reflected_Mover_SceneNode*>(geo_scene->get_reflected_node_by_uid(mover_uid)))
+    {
+        std::cout << "Mover: node no longer exists\n";
+        return;
+    }
+
+    GeometryStack* stack = geo_scene->geoNode();
+
+    std::vector<bool> chosen(stack->elements.size(), false);
+    for (int e_i : brushes)
+        if (e_i > 0 && e_i < stack->elements.size())
+            chosen[e_i] = true;
+
+    int n_attached = 0;
+    int n_detached = 0;
+    bool clipping_changed = false;
+
+    for (int e_i = 1; e_i < stack->elements.size(); e_i++)
+    {
+        geo_element& el = stack->elements[e_i];
+        bool mine = el.b_mover && el.mover_uid == mover_uid;
+
+        //movers are added brushes
+        if (chosen[e_i] && !mine && el.type == GEO_ADD)
+        {
+            if (!el.b_mover)
+                clipping_changed = true;
+
+            el.b_mover = true;
+            el.mover_uid = mover_uid;
+            n_attached++;
+        }
+        else if (!chosen[e_i] && mine)
+        {
+            el.b_mover = false;
+            el.mover_uid = 0;
+            clipping_changed = true;
+            n_detached++;
+        }
+    }
+
+    std::cout << "Mover: attached " << n_attached << ", detached " << n_detached << " brushes\n";
+
+    if (clipping_changed)
+        stack->rebuild_geometry();
+    else if (n_attached > 0)
+        stack->setFinalMeshDirty();
+
+    //refresh the brush count in the properties panel (ignored while a selection session runs;
+    //Brush_Selector_Window refreshes it again when it closes)
+    geo_scene->notifyItemsChanged();
+}
+
+void Reflected_Mover_SceneNode::preEdit()
+{
+    Reflected_Sprite_SceneNode::preEdit();
+
+    //the brushes hold the link; keep the properties' copy current
+    Brush.element_ids.clear();
+
+    GeometryStack* stack = geo_scene ? geo_scene->geoNode() : NULL;
+    if (!stack)
+        return;
+
+    for (int e_i = 1; e_i < stack->elements.size(); e_i++)
+        if (stack->elements[e_i].b_mover && stack->elements[e_i].mover_uid == UID())
+            Brush.element_ids.push_back(stack->elements[e_i].element_id);
+}
+
+bool Reflected_Mover_SceneNode::onActionButton(const std::string& name)
+{
+    if (name == "Brush.clear")
+    {
+        set_brushes(geo_scene, UID(), std::vector<int>{});
+        return false;
+    }
+
+    if (name != "Brush")
+        return false;
+
+    GeometryStack* stack = geo_scene->geoNode();
+    u64 uid = UID();
+
+    std::vector<int> attached;
+    for (int e_i = 1; e_i < stack->elements.size(); e_i++)
+        if (stack->elements[e_i].b_mover && stack->elements[e_i].mover_uid == uid)
+            attached.push_back(e_i);
+
+    //captured by value: the node can be deleted while the window is open
+    geometry_scene* gs = geo_scene;
+
+    return Brush_Selector_Window::open(geo_scene, L"Select Mover Brushes",
+        L"Select the brushes this mover moves.", attached,
+        [gs, uid](const std::vector<int>& brushes) { Reflected_Mover_SceneNode::set_brushes(gs, uid, brushes); },
+        [gs](int e_i) { return gs->geoNode()->elements[e_i].type == GEO_ADD; });
+}

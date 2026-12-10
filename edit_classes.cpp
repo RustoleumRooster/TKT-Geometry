@@ -319,6 +319,21 @@ namespace reflect
         win->addEditField(f);
     }
 
+    void brush_reference::my_typeDesc::addFormWidget(Reflected_GUI_Edit_Form* win, TypeDescriptor_Struct* type_struct, std::vector<int> tree, size_t offset_base, bool bVisible, bool bEditable, int tab)
+    {
+        //the buttons change the scene, so there is nothing to show in a read only form
+        if (!bEditable)
+            return;
+
+        int m_i = tree[tree.size() - 1];
+        size_t offset = type_struct->members[m_i].offset + offset_base;
+
+        BrushReference_FormField* f = new BrushReference_FormField();
+        f->init(type_struct->members[m_i].getDisplayName(), tree, offset, tab, bVisible);
+        f->member_name = type_struct->members[m_i].name;
+        win->addEditField(f);
+    }
+
 } // namespace reflect
 
 
@@ -860,7 +875,7 @@ void Form_Cell::createElements(Reflected_GUI_Edit_Form* form)
     cell_panel->drop();
 }
 
-void Reflected_GUI_Edit_Form::addCell(FormField* field, int element_type, int width, int min_tab, int tab, int row, int column, int ID)
+Form_Cell* Reflected_GUI_Edit_Form::addCell(FormField* field, int element_type, int width, int min_tab, int tab, int row, int column, int ID)
 {
     Form_Cell* cell = new Form_Cell;
     cell->field = field;
@@ -876,6 +891,8 @@ void Reflected_GUI_Edit_Form::addCell(FormField* field, int element_type, int wi
 
    // if (field->text_color == FORM_TEXT_COLOR_GREY)
    //     stxt->setOverrideColor(video::SColor(255, 100, 80, 120));
+
+    return cell;
 }
 
 
@@ -894,9 +911,15 @@ int FormField::getDesiredFieldWidth()
     return device->getGUIEnvironment()->getSkin()->getFont()->getDimension(wstring(text.begin(), text.end()).c_str()).Width;
 }
 
-void FormField::addStaticTextLabel(std::string text, int row, int tab, int ID)
+void FormField::addStaticTextLabel(std::string label, int row, int tab, int ID)
 {
-    owner->addCell(this, CELL_ELEMENT_LABEL, getDesiredLabelWidth(), tab, tab, row, 0, ID);
+    //the cell shows label, not necessarily the field's own text (eg the "n selected" line of a
+    //uid reference), so it is sized to label
+    std::wstring wlabel(label.begin(), label.end());
+    int width = device->getGUIEnvironment()->getSkin()->getFont()->getDimension(wlabel.c_str()).Width;
+
+    Form_Cell* cell = owner->addCell(this, CELL_ELEMENT_LABEL, width, tab, tab, row, 0, ID);
+    cell->text = wlabel;
 }
 void FormField::addTextLabelEdit(int row, int column, int tab, int ID)
 {
@@ -1459,6 +1482,35 @@ void UID_Reference_EditField::setActive(int status)
     }
 }
 
+//Sets the "n selected" line of a uid / brush reference. Its cell is sized for "0 selected"
+//when the form is laid out, so widen it (and the text) if the count needs more room.
+static void set_selected_count_text(Reflected_GUI_Edit_Form* owner, s32 id, size_t count)
+{
+    gui::IGUIElement* txt = owner->getElementFromId(id, true);
+    if (!txt)
+        return;
+
+    std::wstringstream ss;
+    ss << count << " selected";
+    txt->setText(ss.str().c_str());
+
+    s32 width = device->getGUIEnvironment()->getSkin()->getFont()->getDimension(ss.str().c_str()).Width;
+
+    gui::IGUIElement* elems[2] = { txt, txt->getParent() };
+    for (gui::IGUIElement* e : elems)
+    {
+        if (!e || e == owner)
+            continue;
+
+        core::recti r = e->getRelativePosition();
+        if (r.getWidth() < width)
+        {
+            r.LowerRightCorner.X = r.UpperLeftCorner.X + width;
+            e->setRelativePosition(r);
+        }
+    }
+}
+
 int UID_Reference_EditField::addWidget(Reflected_GUI_Edit_Form* win, int ID, int row)
 {
     BEGIN_WIDGET()
@@ -1514,12 +1566,7 @@ void UID_Reference_FormField::readValue(void* obj)
 
             td->copy(&target_uid,(char*)get(obj));
 
-            std::wstringstream ss;
-            ss << target_uid.size();
-            ss << " selected";
-
-            gui::IGUIElement* editbox = (gui::IGUIElement*)(owner->getElementFromId(my_ID + 3, true));
-            editbox->setText(ss.str().c_str());
+            set_selected_count_text(owner, my_ID + 3, target_uid.size());
         }
     }
 }
@@ -1551,6 +1598,92 @@ bool UID_Reference_FormField::clickButton(s32 id, reflected_tool_base* base)
     }
 
     return false;
+}
+
+//
+// Brush Reference
+//
+
+void BrushReference_FormField::setActive(int status)
+{
+    if (bVisible)
+    {
+        cell_background* cell = owner->getCellPanel(my_row, 1);
+        if (cell)
+            cell->setStatus(status);
+    }
+}
+
+int BrushReference_FormField::addWidget(Reflected_GUI_Edit_Form* win, int ID, int row)
+{
+    BEGIN_WIDGET()
+
+    addStaticTextLabel(text, row, tab, ID);
+
+    //Choose / Clear buttons are added in postCreateElement, once the columns are laid out
+
+    addStaticTextLabel("0 selected", row + 1, tab + 2, ID + 3);
+
+    END_WIDGET()
+}
+
+void BrushReference_FormField::postCreateElement(Reflected_GUI_Edit_Form* win)
+{
+    //called once per cell; this field has two, so only add the buttons the first time
+    if (owner->getElementFromId(my_ID + 1, true))
+        return;
+
+    gui::IGUIEnvironment* env = device->getGUIEnvironment();
+
+    core::recti r = win->getCell(my_row, 1);
+
+    int button_width = env->getSkin()->getFont()->getDimension(L"Choose").Width + 16;
+
+    core::recti r0(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + button_width, r.LowerRightCorner.Y);
+    core::recti r1(r0.LowerRightCorner.X, r.UpperLeftCorner.Y, r0.LowerRightCorner.X + button_width, r.LowerRightCorner.Y);
+
+    env->addButton(r0, win, my_ID + 1, L"Choose");
+    env->addButton(r1, win, my_ID + 2, L"Clear");
+}
+
+void BrushReference_FormField::readValue(void* obj)
+{
+    if (this->owner && obj && bVisible)
+        set_selected_count_text(owner, my_ID + 3, get(obj)->size());
+}
+
+bool BrushReference_FormField::clickButton(s32 id, reflected_tool_base* base)
+{
+    //only meaningful in the node properties panel
+    Node_Properties_Base* node_properties_base = dynamic_cast<Node_Properties_Base*>(base);
+
+    if (!bVisible || !node_properties_base)
+        return true;
+
+    if (id == my_ID + 1)
+    {
+        //a session is already running (eg the button was clicked twice)
+        if (node_properties_base->waiting_for_item_selection)
+            return true;
+
+        //Freeze the panel's node selection while brushes are picked in the views
+        node_properties_base->choose_item_selection(this->tree_pos);
+
+        bool session_started = false;
+        if (node_properties_base->saved_selection.size() > 0)
+            session_started = node_properties_base->saved_selection[0]->onActionButton(member_name);
+
+        if (!session_started)
+            node_properties_base->item_selection_over();
+    }
+    else if (id == my_ID + 2)
+    {
+        std::vector<Reflected_SceneNode*> sel = node_properties_base->selected();
+        if (sel.size() > 0)
+            sel[0]->onActionButton(member_name + ".clear");
+    }
+
+    return true;
 }
 
 int UID_Reference_StaticField::addWidget(Reflected_GUI_Edit_Form* win, int ID, int row)

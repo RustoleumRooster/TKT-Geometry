@@ -285,12 +285,13 @@ void GeometryStack::add()
         this->rebuild_geometry(true);
 }
 
-void GeometryStack::add_mover()
+void GeometryStack::add_mover(u64 mover_uid)
 {
     geo_element geo = elements[0];
     const polyfold& pf = geo.brush;
     geo.type = GEO_ADD;
     geo.b_mover = true;
+    geo.mover_uid = mover_uid;
 
     for (poly_face& face : geo.brush.faces)
     {
@@ -1479,11 +1480,14 @@ void  GeometryStack::GetGeometryLoopLines(LineHolder& lines0, LineHolder& lines1
 
 }
 
-scene::ISceneNode* GeometryStack::getMoverNode(int mover_id)
+scene::CMeshSubsetSceneNode* GeometryStack::getMoverNode(u64 mover_key)
 {
+    if (mover_key == 0)
+        return NULL;
+
     for (const mover_node_entry& e : mover_nodes)
     {
-        if (e.mover_id == mover_id)
+        if (e.mover_key == mover_key)
             return e.node;
     }
     return NULL;
@@ -1529,7 +1533,7 @@ void GeometryStack::buildSceneNode(bool finalMesh, int light_mode)
             scene::CMeshSubsetSceneNode* node = new scene::CMeshSubsetSceneNode(my_MeshNode, mb.buffers, SceneManager);
             node->drop(); //the mesh node holds it
 
-            mover_nodes.push_back(mover_node_entry{ mb.mover_id, node });
+            mover_nodes.push_back(mover_node_entry{ mb.mover_key, node });
         }
     }
     else //edit mesh

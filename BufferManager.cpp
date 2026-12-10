@@ -62,13 +62,13 @@ void MeshNode_Interface_Edit::refresh_material_groups()
             {
                 //video::ITexture* tex_j = driver->getTexture(s->texture_name);
                 TextureInfo* tex_j = TexturePicker_Tool::get_texture_info(s->texture_name);
-                int mover_id = geo_scene->elements[e_i].mover_id();
+                u64 mover_key = geo_scene->elements[e_i].mover_key();
 
                 bool b = false;
 
                 for (TextureMaterial& tm : materials_used)
                 {
-                    if (tm.texture == tex_j && tm.materialGroup == s->material_group && tm.mover_id == mover_id)
+                    if (tm.texture == tex_j && tm.materialGroup == s->material_group && tm.mover_key == mover_key)
                     {
                         b = true;
                         
@@ -84,7 +84,7 @@ void MeshNode_Interface_Edit::refresh_material_groups()
                 {
                     materials_used.push_back(TextureMaterial{ tex_j,s->material_group,0 });
                     TextureMaterial& tm = materials_used[materials_used.size() - 1];
-                    tm.mover_id = mover_id;
+                    tm.mover_key = mover_key;
 
                     tm.surfaces.push_back(std::pair<int, int>{geo_scene->elements[e_i].element_id, s_i});
                     for (int f_i : s->my_faces)
@@ -1218,14 +1218,14 @@ void MeshNode_Interface_Final::generate_mesh_buffer(SMesh* mesh)
         mesh->addMeshBuffer(buffer);
 
         //buffer t_i belongs to a mover
-        if (materials_used[t_i].mover_id != -1)
+        if (materials_used[t_i].mover_key != 0)
         {
             int m_i = 0;
-            while (m_i < mover_buffers.size() && mover_buffers[m_i].mover_id != materials_used[t_i].mover_id)
+            while (m_i < mover_buffers.size() && mover_buffers[m_i].mover_key != materials_used[t_i].mover_key)
                 m_i++;
 
             if (m_i == mover_buffers.size())
-                mover_buffers.push_back(Mover_Buffers{ materials_used[t_i].mover_id });
+                mover_buffers.push_back(Mover_Buffers{ materials_used[t_i].mover_key });
 
             mover_buffers[m_i].buffers.push_back(t_i);
         }

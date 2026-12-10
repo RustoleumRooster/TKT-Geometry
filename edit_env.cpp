@@ -28,6 +28,7 @@
 #include "LightSystemTool.h"
 #include "ClipDebugTool.h"
 #include "CloudDebugTool.h"
+#include "my_reflected_nodes.h"
 
 #include <sstream>
 
@@ -77,7 +78,18 @@ void do_add_mover_geometry()
 
     if(g_scene)
     {
-        g_scene->geoNode()->add_mover();
+        //attach it to the selected mover node, if there is one
+        u64 mover_uid = 0;
+        for (Reflected_SceneNode* node : g_scene->getSelected())
+        {
+            if (dynamic_cast<Reflected_Mover_SceneNode*>(node))
+            {
+                mover_uid = node->UID();
+                break;
+            }
+        }
+
+        g_scene->geoNode()->add_mover(mover_uid);
     }
 }
 

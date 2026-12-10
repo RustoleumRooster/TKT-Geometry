@@ -141,6 +141,9 @@
     <ClCompile Include="heightmap_projection.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="brush_selector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="file_open.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -444,6 +447,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="heightmap_projection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="brush_selector.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="reflect_custom_types.h">

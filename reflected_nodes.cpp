@@ -846,6 +846,10 @@ REFLECT_STRUCT_END()
 REFLECT_CUSTOM_STRUCT_BEGIN(reflect::action_button)
 REFLECT_STRUCT_END()
 
+REFLECT_CUSTOM_STRUCT_BEGIN(reflect::brush_reference)
+    REFLECT_STRUCT_MEMBER(element_ids)
+REFLECT_STRUCT_END()
+
 //=======================================================
 // CUSTOM NODE REFLECT DECLARATIONS
 //

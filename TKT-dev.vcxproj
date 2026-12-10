@@ -203,6 +203,7 @@
     <ClCompile Include="material_groups.cpp" />
     <ClCompile Include="NodeInstancesTool.cpp" />
     <ClCompile Include="heightmap_projection.cpp" />
+    <ClCompile Include="brush_selector.cpp" />
     <ClCompile Include="node_properties.cpp" />
     <ClCompile Include="vk_module_properties.cpp" />
     <ClCompile Include="os.cpp" />
@@ -282,6 +283,7 @@
     <ClInclude Include="NodeClassesTool.h" />
     <ClInclude Include="NodeInstancesTool.h" />
     <ClInclude Include="heightmap_projection.h" />
+    <ClInclude Include="brush_selector.h" />
     <ClInclude Include="node_properties.h" />
     <ClInclude Include="vk_module_properties.h" />
     <ClInclude Include="os.h" />

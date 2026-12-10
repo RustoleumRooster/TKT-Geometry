@@ -49,9 +49,11 @@ using namespace std;
 // Geometry files start with GEOMETRY_FILE_MAGIC (8 bytes) + u32 version.
 // Files from before the header (version 0) start straight with the reflected geometry_scene.
 //  version 1: after the reflected geometry_scene, u32 count + that many mover element ids (geo_element::b_mover)
+//  version 2: as version 1, but each mover is an element id (int) followed by its mover node's UID
+//             (u64 geo_element::mover_uid, 0 = not attached to a mover node)
 
 static const char GEOMETRY_FILE_MAGIC[8] = { 'T','K','T','G','E','O','M','\0' };
-static const u32 GEOMETRY_FILE_VERSION = 1;
+static const u32 GEOMETRY_FILE_VERSION = 2;
 
 class SceneCoordinator;
 
@@ -324,17 +326,20 @@ bool Geometry_Scene_File_IO::SerializeGeometryToFile(geometry_scene* geo_scene, 
 
     typeDescriptor->serialize(wf, geo_scene);
 
-    //version 1: mover element ids
+    //version 2: movers (element id + mover node UID)
     {
-        std::vector<int> movers;
+        std::vector<const geo_element*> movers;
         for (const geo_element& el : geo_scene->geometry_stack->elements)
             if (el.b_mover)
-                movers.push_back(el.element_id);
+                movers.push_back(&el);
 
         u32 n = movers.size();
         wf.write((char*)&n, sizeof(u32));
-        for (int id : movers)
-            wf.write((char*)&id, sizeof(int));
+        for (const geo_element* el : movers)
+        {
+            wf.write((char*)&el->element_id, sizeof(int));
+            wf.write((char*)&el->mover_uid, sizeof(u64));
+        }
     }
 
     wf.close();
@@ -390,7 +395,10 @@ bool Geometry_Scene_File_IO::DeserializeGeometryFromFile(geometry_scene* geo_sce
     GeometryStack* geometry_stack = geo_scene->geometry_stack;
 
     for (geo_element& el : geometry_stack->elements)
+    {
         el.b_mover = false;
+        el.mover_uid = 0;
+    }
 
     if (version >= 1)
     {
@@ -399,9 +407,16 @@ bool Geometry_Scene_File_IO::DeserializeGeometryFromFile(geometry_scene* geo_sce
         for (u32 i = 0; i < n && rf; i++)
         {
             int id;
+            u64 mover_uid = 0;
             rf.read((char*)&id, sizeof(int));
+            if (version >= 2)
+                rf.read((char*)&mover_uid, sizeof(u64));
+
             if (geo_element* el = geometry_stack->get_element_by_id(id))
+            {
                 el->b_mover = true;
+                el->mover_uid = mover_uid;
+            }
         }
     }
 

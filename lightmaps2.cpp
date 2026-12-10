@@ -794,7 +794,7 @@ bool divide_material_groups(GeometryStack* geo_scene, out_type out, vector<Light
 	//ret.original_material_no = copy_from.original_material_no;
 	ret.materialGroup = copy_from.materialGroup;
 	ret.texture = copy_from.texture;
-	ret.mover_id = copy_from.mover_id;
+	ret.mover_key = copy_from.mover_key;
 
 	auto ret_faces_back = std::back_inserter(ret.faces);
 	auto ret_surfaces_back = std::back_inserter(ret.surfaces);

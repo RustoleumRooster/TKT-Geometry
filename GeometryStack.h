@@ -51,10 +51,14 @@ public:
     //it is never clipped against the scene, and never clips or is used to clip anything else
     bool b_mover = false;
 
-    //Which mover this element's faces belong to in the final mesh, -1 for static geometry.
-    //For now each mover element is its own mover; grouping several elements into one mover
-    //only needs to change this.
-    int mover_id() const { return b_mover ? element_id : -1; }
+    //UID of the mover node (Reflected_Mover_SceneNode) that moves this element, 0 for none.
+    //Only meaningful with b_mover.
+    u64 mover_uid = 0;
+
+    //Which mover this element's faces belong to in the final mesh, 0 for the static mesh.
+    //A mover brush not attached to a mover node never moves, so it stays in the static mesh
+    //(still unclipped). A UID whose node was deleted gets its own node, which never moves.
+    u64 mover_key() const { return b_mover ? mover_uid : 0; }
 
     polyfold brush;
     polyfold geometry;
@@ -115,7 +119,8 @@ public:
     void subtract();
     void add_semisolid();
     void add_plane();
-    void add_mover(); //an added brush excluded from all clipping (see geo_element::b_mover)
+    //an added brush excluded from all clipping (see geo_element::b_mover), moved by mover node mover_uid (0 = none)
+    void add_mover(u64 mover_uid = 0);
     //Runs the CSG, then regenerates everything derived from it (including rebuild_materials)
     void rebuild_geometry(bool = false);
 
@@ -147,7 +152,7 @@ public:
 
     //Final mesh only: the scene node that renders a mover's buffers (a child of the mesh node,
     //so moving it moves the mover). NULL in the edit mesh, or if the mover has no faces.
-    scene::ISceneNode* getMoverNode(int mover_id);
+    scene::CMeshSubsetSceneNode* getMoverNode(u64 mover_key);
 
     void setFinalMeshDirty(bool dirty = true) { final_mesh_dirty = dirty; }
 
@@ -230,7 +235,7 @@ private:
     //children of my_MeshNode, removed with it
     struct mover_node_entry
     {
-        int mover_id;
+        u64 mover_key;
         scene::CMeshSubsetSceneNode* node;
     };
     std::vector<mover_node_entry> mover_nodes;

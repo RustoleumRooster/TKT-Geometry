@@ -158,7 +158,7 @@ public:
     core::rect<s32> getCell(int row, int column);
     cell_background* getCellPanel(int row, int column);
 
-    void addCell(FormField* field, int element_type, int width, int min_tab, int tab, int row, int column, int ID);
+    Form_Cell* addCell(FormField* field, int element_type, int width, int min_tab, int tab, int row, int column, int ID);
 
     void setColumns(std::vector<s32> width);
 
@@ -227,7 +227,7 @@ public:
     virtual void clickButton(s32 id) {}
     virtual void copy(void*, void*) {}
 
-    void addStaticTextLabel(std::string text, int row, int tab, int ID);
+    void addStaticTextLabel(std::string label, int row, int tab, int ID); //a label showing (and sized to) label
     void addTextLabelEdit(int row, int column, int tab, int ID);
     void addStaticTextCell(std::string text, int row, int column, int ID);
     void addTextEditCell(std::string text, int row, int column, int ID);
@@ -426,6 +426,32 @@ class UID_Reference_StaticField : public UID_Reference_FormField
 public:
     virtual int addWidget(Reflected_GUI_Edit_Form* win, int ID, int ypos);
   //  virtual void readValue(void* obj);
+};
+
+//
+// Brush Reference (reflect::brush_reference)
+//
+
+class BrushReference_FormField : public FormField
+{
+public:
+    virtual int addWidget(Reflected_GUI_Edit_Form* win, int ID, int row);
+    virtual void postCreateElement(Reflected_GUI_Edit_Form*) override;
+    virtual void setActive(int);
+    virtual void readValue(void* obj);
+    virtual void writeValue(void* obj) {}   //Choose / Clear act on the brushes directly
+    virtual int getHeight() { return 2; }
+    virtual int getButtonType() { return FORM_FIELD_BUTTON; }
+    virtual bool clickButton(s32 id, reflected_tool_base*) override;
+    virtual int getNumIds() override { return 4; }   //label, Choose, Clear, "n selected"
+
+    virtual bool is_equal(void* a, void* b) {
+        return *get(a) == *get(b);
+    }
+
+    std::vector<int>* get(void* obj_) { return (std::vector<int>*)((char*)obj_ + offset); }
+
+    std::string member_name;
 };
 
 //

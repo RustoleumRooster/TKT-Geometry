@@ -169,6 +169,18 @@ namespace reflect
         REFLECT_CUSTOM_STRUCT()
     };
 
+    //Brushes a scene node works on, shown in its properties like a uid_reference: the label,
+    //Choose / Clear buttons, and "n selected" beneath. Choose calls Reflected_SceneNode::onActionButton
+    //with the member's name (typically opening a Brush_Selector_Window), Clear calls it with the
+    //member's name + ".clear". Both act on the brushes straight away (no Apply).
+    //The node keeps element_ids up to date (eg in preEdit); the brushes hold the actual link.
+    struct brush_reference
+    {
+        std::vector<int> element_ids;
+
+        REFLECT_CUSTOM_STRUCT()
+    };
+
     /*
     struct TypeDescriptor_UID_Reference : TypeDescriptor {
         TypeDescriptor_UID_Reference() : TypeDescriptor{ "uid reference", sizeof(uid_reference) } {

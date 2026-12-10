@@ -113,6 +113,34 @@ public:
     REFLECT2()
 };
 
+//Moves the mover brushes attached to it (geo_element::mover_uid == UID()). Its position is the
+//pivot. In the final scene it attaches a Mover_Animator to its mesh node (GeometryStack::getMoverNode),
+//so all the motion state lives with the mesh node and is removed with it.
+class Reflected_Mover_SceneNode : public Reflected_Sprite_SceneNode
+{
+public:
+    Reflected_Mover_SceneNode(USceneNode* parent, geometry_scene* geo_scene, irr::scene::ISceneManager* smgr, int id, const core::vector3df& pos) :
+        Reflected_Sprite_SceneNode(parent, geo_scene, smgr, id, pos) {}
+
+    virtual void onSceneInit() override;
+    virtual bool onActionButton(const std::string& name) override;
+    virtual void preEdit() override;
+
+    //Spin: rotates continuously about spin_axis, through the node's position
+    core::vector3df spin_axis = core::vector3df(0, 1, 0);
+    f32 spin_speed = 45.0f;     //degrees per second, 0 = doesn't move
+
+    //The brushes this node moves (refreshed from the brushes in preEdit). Choose opens the Select
+    //Brushes window: the chosen (added) brushes become movers moved by this node, and brushes it no
+    //longer moves become normal added brushes again. Clear does the latter for all of them.
+    reflect::brush_reference Brush;
+
+    //Makes exactly these brushes (element indices) the ones moved by the mover node mover_uid
+    static void set_brushes(geometry_scene* geo_scene, u64 mover_uid, const std::vector<int>& brushes);
+
+    REFLECT2()
+};
+
 class Reflected_SkyNode : public Reflected_Sprite_SceneNode
 {
 public:
