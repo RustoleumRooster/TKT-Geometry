@@ -270,7 +270,9 @@ void Class_Tree_Base::set_selected(node_class_item* item)
 
 void Class_Tree_Base::widget_closing(Reflected_Widget_EditArea* widget)
 {
-	m_struct.read_expanded(m_typeDescriptor, std::vector<int>{});
+	//the widget's flat copy, as in simple_reflected_tree_tool_base: tree positions are flat-copy
+	//positions, and the static descriptor resolves a position inside sub_classes to the list member
+	m_struct.read_expanded(widget->m_typeDesc, std::vector<int>{}, 0);
 }
 
 void Class_Tree_Base::show()

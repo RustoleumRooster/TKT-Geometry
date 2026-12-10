@@ -42,10 +42,7 @@ void Reflected_Widget_EditArea::show(bool editable, void* obj)
 
     scrollbar_ID = my_ID + 2;
 
-    m_typeDesc->addFormWidget(form, NULL, std::vector<int>{}, 0, true, editable, 0);
-
-    form->ShowWidgets(my_ID + 3);
- 
+    //the object is read before the fields are made: a list adds one row per item
     if (!temp_object)
     {
         // std::cout << "reflected widget allocating " << m_typeDesc->size << " bytes\n";
@@ -58,6 +55,12 @@ void Reflected_Widget_EditArea::show(bool editable, void* obj)
         my_base->read_obj(temp_object);
         //m_typeDesc->dump(temp_object, 0);
     }
+
+    form->build_obj = temp_object;
+    m_typeDesc->addFormWidget(form, NULL, std::vector<int>{}, 0, true, editable, 0);
+    form->build_obj = NULL;
+
+    form->ShowWidgets(my_ID + 3);
 
     {
         FormField* f = form->edit_fields;
@@ -132,7 +135,7 @@ void Reflected_Widget_EditArea::setEditAreaScrollPos(int pos)
     }
 }
 
-void Reflected_Widget_EditArea::refresh()
+void Reflected_Widget_EditArea::refresh(bool write_form)
 {
     core::list<gui::IGUIElement*> child_list = this->getChildren();
     core::list<gui::IGUIElement*>::Iterator it = child_list.begin();
@@ -142,7 +145,7 @@ void Reflected_Widget_EditArea::refresh()
         this->removeChild(*it);
     }
 
-    if (this->temp_object)
+    if (this->temp_object && write_form)
     {
         form->write(temp_object);
     }
@@ -197,6 +200,34 @@ bool Reflected_Widget_EditArea::OnEvent(const SEvent& event)
                         //((Text_ExpandableLabel*)field)->toggle(m_typeDesc);
                         my_base->toggle_expanded_struct(m_typeDesc, field->tree_pos);
                         refresh();
+                        if (Parent)
+                        {
+                            SEvent e;
+                            e.EventType = EET_USER_EVENT;
+                            e.UserEvent.UserData1 = USER_EVENT_REFLECTED_FORM_REFRESHED;
+                            return Parent->OnEvent(e);
+                        }
+                        return true;
+                    }
+                    else if (field->getButtonType() == FORM_FIELD_LIST_BUTTON)
+                    {
+                        reflect::Member* m = m_typeDesc->getTreeNode(field->tree_pos);   //the list member
+                        if (!m || !temp_object)
+                            return true;
+
+                        //keep what was typed so far: the rebuilt form reads its values from temp_object
+                        form->write(temp_object);
+
+                        int result = ((List_FormField*)field)->clickListButton(id, temp_object, m->item_expanded);
+
+                        if (result == LIST_CLICK_NONE)
+                            return true;
+
+                        if (result == LIST_CLICK_DATA)
+                            m->modified = true;
+
+                        //not refresh(): items may have moved, so the old fields must not write again
+                        refresh(false);
                         if (Parent)
                         {
                             SEvent e;
@@ -811,7 +842,7 @@ void simple_reflected_tool_base::init_member(reflect::TypeDescriptor_Struct* fla
 void simple_reflected_tool_base::save_expanded_status(reflect::TypeDescriptor_Struct* flat_typeDescriptor, std::vector<int> tree_pos)
 {
     reflect::Member* m = flat_typeDescriptor->getTreeNode(tree_pos);
-    reflect::Member* m2 = m_typeDescriptor->getTreeNode(tree_pos);
+    reflect::Member* m2 = m_typeDescriptor->getTreeNode(tree_pos, false);  //flat position: inside a list gives NULL
 
     if (m && m2)
         m2->expanded = m->expanded;

@@ -26,7 +26,7 @@ public:
     virtual bool OnEvent(const SEvent& event);
 
     void show(bool editable, void* obj);
-    void refresh();
+    void refresh(bool write_form = true);   //write_form: first write the fields' values to temp_object
     void write();
     void write_by_field();
     void save_expanded_status();

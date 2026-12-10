@@ -120,6 +120,16 @@ public:
     core::rect<s32> draw_rect;
 };
 
+//One step from an object down into an item of a std::vector member: the vector is at
+//offset (from the object, or from the item of the previous step), the item is index.
+//Fields of list items keep the chain, so their offset is relative to their item.
+struct form_vector_link
+{
+    reflect::TypeDescriptor_StdVector* type;
+    size_t offset;
+    int index;
+};
+
 class Reflected_GUI_Edit_Form : public gui::IGUIElement
 {
     struct column_info
@@ -183,6 +193,15 @@ public:
     Form_Cell** cell_by_rc = NULL;
 
     reflect::TypeDescriptor_Struct* m_flat_td = NULL;
+
+    //While the fields are being added: the object the form will show, for widgets whose
+    //layout depends on the data (a list adds one row per item). NULL if not known: lists
+    //then add nothing.
+    void* build_obj = NULL;
+
+    //While the fields are being added: the list items the current fields belong to.
+    //addEditField gives each new field a copy.
+    std::vector<form_vector_link> vec_stack;
 };
 
 //
@@ -194,7 +213,8 @@ enum
     FORM_FIELD_EXPAND_BUTTON,
     FORM_FIELD_EXPAND_LABEL,
     FORM_FIELD_LABEL,
-    FORM_FIELD_BUTTON
+    FORM_FIELD_BUTTON,
+    FORM_FIELD_LIST_BUTTON      //List_FormField: Add / Remove / expand an item, handled by Reflected_Widget_EditArea
 
 };
 
@@ -260,6 +280,65 @@ public:
     int tab = 0;
     int my_row = 0;
 	int my_column = 0;
+
+    //the list items this field belongs to (empty for an ordinary member)
+    std::vector<form_vector_link> vec_path;
+
+    //what offset is relative to: obj itself, or the list item vec_path leads to
+    void* base(void* obj)
+    {
+        char* p = (char*)obj;
+        for (const form_vector_link& link : vec_path)
+            p = (char*)link.type->getItem_nc(p + link.offset, link.index);
+        return p;
+    }
+};
+
+//
+//  List (std::vector of a reflected struct)
+//
+//  One field per row: the header ("Keys (3)" + Add) and one row per item
+//  ("Key 1", +/- to show its members, Remove). The item's members are ordinary
+//  fields added below the item row. The buttons are handled by Reflected_Widget_EditArea
+//  (FORM_FIELD_LIST_BUTTON), which changes its temp object and rebuilds the form.
+//
+
+enum
+{
+    LIST_FIELD_HEADER,
+    LIST_FIELD_ITEM
+};
+
+enum
+{
+    LIST_CLICK_NONE,    //not a list button
+    LIST_CLICK_VIEW,    //an item was expanded / collapsed
+    LIST_CLICK_DATA     //an item was added or removed
+};
+
+class List_FormField : public FormField
+{
+public:
+    virtual int addWidget(Reflected_GUI_Edit_Form* win, int ID, int row);
+    virtual void postCreateElement(Reflected_GUI_Edit_Form*) override;
+    virtual void readValue(void* obj) {}
+    virtual void writeValue(void* obj) {}
+    virtual void setActive(int status);
+    virtual bool is_equal(void* a, void* b) { return false; }
+    virtual int getButtonType() { return FORM_FIELD_LIST_BUTTON; }
+    virtual int getNumIds() override { return 3; }   //label; Add or +/-; Remove
+
+    //the list button id was pressed: change the list in obj (the edit area's temp object)
+    //and expanded (the list member's item_expanded). Returns a LIST_CLICK_ value.
+    int clickListButton(s32 id, void* obj, std::vector<char>& expanded);
+
+    int kind = LIST_FIELD_HEADER;
+    int item_index = 0;
+    bool editable = true;
+    bool item_expanded = false;
+    bool buttons_added = false;
+
+    reflect::TypeDescriptor_StdVector* list_type = NULL;   //offset (with vec_path) is the vector's
 };
 
 class Icon_FormField : public FormField
@@ -339,7 +418,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    int* get(void* obj_) {return (int*)((char*)obj_ + offset);}
+    int* get(void* obj_) {return (int*)((char*)base(obj_) + offset);}
 };
 
 class Int_EditField : public Int_FormField
@@ -377,7 +456,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    video::SColor* get(void* obj_) {return (video::SColor*)((char*)obj_ + offset);}
+    video::SColor* get(void* obj_) {return (video::SColor*)((char*)base(obj_) + offset);}
 };
 
 class Color_StaticField : public Color_FormField
@@ -407,7 +486,7 @@ public:
         return *get(a) == *get(b);
     }
 
-    std::vector<u64>* get(void* obj_) { return (std::vector<u64>*)((char*)obj_ + offset); }
+    std::vector<u64>* get(void* obj_) { return (std::vector<u64>*)((char*)base(obj_) + offset); }
 
     std::vector<u64> target_uid;
 };
@@ -449,7 +528,7 @@ public:
         return *get(a) == *get(b);
     }
 
-    std::vector<int>* get(void* obj_) { return (std::vector<int>*)((char*)obj_ + offset); }
+    std::vector<int>* get(void* obj_) { return (std::vector<int>*)((char*)base(obj_) + offset); }
 
     std::string member_name;
 };
@@ -501,7 +580,7 @@ public:
         return *get(a) == *get(b);
     }
 
-    int* get(void* obj_) { return (int*)((char*)obj_ + offset); }
+    int* get(void* obj_) { return (int*)((char*)base(obj_) + offset); }
 
     unsigned my_no=2;
 };
@@ -542,7 +621,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    std::string* get(void* obj_) { return (std::string*)((char*)obj_ + offset); }
+    std::string* get(void* obj_) { return (std::string*)((char*)base(obj_) + offset); }
 };
 
 
@@ -580,7 +659,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    char* get(void* obj_) {return (char*)((char*)obj_ + offset);}
+    char* get(void* obj_) {return (char*)((char*)base(obj_) + offset);}
 };
 
 class Byte_EditField : public Byte_FormField
@@ -618,7 +697,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    TextureInfo** get(void* obj_) {return (TextureInfo**)((char*)obj_ + offset);}
+    TextureInfo** get(void* obj_) {return (TextureInfo**)((char*)base(obj_) + offset);}
 
     TextureInfo* my_texture = NULL;
 };
@@ -657,7 +736,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    f32* get(void* obj_) {return (f32*)((char*)obj_ + offset);}
+    f32* get(void* obj_) {return (f32*)((char*)base(obj_) + offset);}
 };
 
 class Float_EditField : public Float_FormField
@@ -699,7 +778,7 @@ public:
     }
 
     std::vector<std::wstring> items;
-    int* get(void* obj_) {return (int*)((char*)obj_ + offset);}
+    int* get(void* obj_) {return (int*)((char*)base(obj_) + offset);}
 };
 
 class ComboBox_EditField : public ComboBox_FormField
@@ -734,7 +813,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    bool* get(void* obj_) {return (bool*)((char*)obj_ + offset);}
+    bool* get(void* obj_) {return (bool*)((char*)base(obj_) + offset);}
 };
 
 class CheckBox_EditField : public CheckBox_FormField
@@ -769,7 +848,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    core::vector2df* get(void* obj_) {return (core::vector2df*)((char*)obj_ + offset);}
+    core::vector2df* get(void* obj_) {return (core::vector2df*)((char*)base(obj_) + offset);}
 };
 
 class Vector2_EditField : public Vector2_FormField
@@ -800,7 +879,7 @@ public:
     virtual bool is_equal(void* a, void* b) {
         return *get(a) == *get(b);
     }
-    core::vector3df* get(void* obj_) {return (core::vector3df*)((char*)obj_ + offset);}
+    core::vector3df* get(void* obj_) {return (core::vector3df*)((char*)base(obj_) + offset);}
 };
 
 class Vector3_EditField : public Vector3_FormField

@@ -1286,18 +1286,8 @@ Mover_Motion Reflected_Mover_SceneNode::getMotion() const
     }
     else
     {
-        //TEMP: the Keys list doesn't show in properties yet, so a keyed mover with no keys
-        //rises 128 units and back, to test the motion. Remove once keys can be edited.
-        if (keys.empty())
-        {
-            std::vector<mover_keyframe> test_keys(1);
-            test_keys[0].offset = core::vector3df(0, 128, 0);
-            test_keys[0].time = 2.0f;
-            test_keys[0].hold = 1.0f;
-            motion.set_keys(pivot, test_keys, rest_hold, mode.value == MOVER_PING_PONG);
-        }
-        else
-            motion.set_keys(pivot, keys, rest_hold, mode.value == MOVER_PING_PONG);
+        //no keys: moves() is false and the mover stays at rest
+        motion.set_keys(pivot, keys, rest_hold, mode.value == MOVER_PING_PONG);
     }
 
     return motion;

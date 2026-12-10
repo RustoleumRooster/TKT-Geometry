@@ -54,6 +54,10 @@ struct TypeDescriptor {
 
     virtual bool expandable(){return false;}
 
+    //true for std::vector. Editor forms treat a list as one value: a tree position inside
+    //a list resolves to the list's own member (see TypeDescriptor_Struct::getTreeNode)
+    virtual bool isList() const { return false; }
+
     virtual void serialize(std::ofstream& f, const void* obj)
     {
         f.write((char*)obj,size);
@@ -187,6 +191,7 @@ struct Member {
         bool modified;   //for editor widgets
         char flags = 0;
         const char* alias = NULL;
+        std::vector<char> item_expanded;   //for editor widgets: list members, which items are expanded
 
         const char* getDisplayName()
         {
@@ -297,6 +302,10 @@ struct TypeDescriptor_Struct : TypeDescriptor {
 
                 ret += t->members[m_i].offset;
 
+                //positions inside a list resolve to the list member
+                if (t->members[m_i].type->isList())
+                    return ret;
+
                 t = dynamic_cast<reflect::TypeDescriptor_Struct*>(t->members[m_i].type);
             }
 
@@ -307,7 +316,10 @@ struct TypeDescriptor_Struct : TypeDescriptor {
         return ret;
     }
 
-    Member* getTreeNode(std::vector<int> tree_pos)
+    //list_is_value: a position inside a list resolves to the list member (properties forms).
+    //Pass false for the old behaviour, where a position inside a list gives NULL: the tree
+    //tools look up flat-copy positions in the static descriptor and rely on getting NULL.
+    Member* getTreeNode(std::vector<int> tree_pos, bool list_is_value = true)
     {
         if(tree_pos.size() > 0)
         {
@@ -319,6 +331,10 @@ struct TypeDescriptor_Struct : TypeDescriptor {
 
                 if (m_i < t->members.size())
                 {
+                    //positions inside a list resolve to the list member
+                    if (list_is_value && t->members[m_i].type->isList())
+                        return &t->members[m_i];
+
                     t = dynamic_cast<reflect::TypeDescriptor_Struct*>(t->members[m_i].type);
 
                     if (!t)
@@ -337,6 +353,18 @@ struct TypeDescriptor_Struct : TypeDescriptor {
     }
 
     virtual void addFormWidget(Reflected_GUI_Edit_Form* win, TypeDescriptor_Struct* type_struct, std::vector<int> tree, size_t offset, bool bVisible, bool bEditable, int tab);
+
+    // Compare each member (a byte compare would see padding, and the heap pointers of
+    // strings and vectors)
+    virtual bool isEqual(const void* obj, const void* obj2) override
+    {
+        for (const Member& member : members)
+        {
+            if (!member.type->isEqual((char*)obj + member.offset, (char*)obj2 + member.offset))
+                return false;
+        }
+        return true;
+    }
 
     // Copy each member
     virtual void copy(void* obj, const void* obj2) override
@@ -562,6 +590,7 @@ struct TypeDescriptor_StdVector : TypeDescriptor {
     const void* (*getItem)(const void*, size_t);
     void* (*getItem_nc)(void*, size_t);
     void (*allocate)(void*, size_t);
+    void (*erase)(void*, size_t);
     void (*my_constructor)(void*);
     void (*my_suicide)(void*);
 
@@ -584,6 +613,11 @@ struct TypeDescriptor_StdVector : TypeDescriptor {
         allocate = [](void* vecPtr, size_t new_size) {
             auto& vec = *(std::vector<ItemType>*) vecPtr;
             vec.resize(new_size);
+        };
+        erase = [](void* vecPtr, size_t index) {
+            auto& vec = *(std::vector<ItemType>*) vecPtr;
+            if (index < vec.size())
+                vec.erase(vec.begin() + index);
         };
         my_constructor = [](void* obj) {
             std::vector<ItemType>* vecPtr = (std::vector<ItemType>*)obj;
@@ -650,6 +684,23 @@ struct TypeDescriptor_StdVector : TypeDescriptor {
     size_t getNumElements(void* obj)
     {
         return getSize(obj);
+    }
+
+    virtual bool isList() const override { return true; }
+
+    virtual bool isEqual(const void* obj, const void* obj2) override
+    {
+        size_t numItems = getSize(obj);
+
+        if (numItems != getSize(obj2))
+            return false;
+
+        for (size_t index = 0; index < numItems; index++)
+        {
+            if (!itemType->isEqual(getItem(obj, index), getItem(obj2, index)))
+                return false;
+        }
+        return true;
     }
 
     virtual void serialize_flat(void** flat_obj, const void* obj)

@@ -26,9 +26,93 @@ using namespace gui;
 namespace reflect
 {
 
+    // A list of reflected structs: a header row ("Keys (3)", Add), then per item a row
+    // ("Key 1", +/-, Remove) followed by the item's members, shown while it is expanded.
+    //
+    // The form treats the list as one value: every field of it has a tree position inside
+    // the list member, which getTreeNode resolves to the list member itself, so editing any
+    // item, adding or removing marks the whole list modified and Apply copies the whole list.
+    // Item fields find their item through their vec_path (see form_vector_link).
+    //
+    // Not supported inside items: lists of anything but structs (still show nothing),
+    // expanding a struct member of an item, and members whose widget writes to the object
+    // by tree position itself (uid / brush references).
     void TypeDescriptor_StdVector::addFormWidget(Reflected_GUI_Edit_Form* win, TypeDescriptor_Struct* type_struct, std::vector<int> tree_0, size_t offset_base, bool bVisible, bool bEditable, int tab)
     {
-       //Unused 
+        TypeDescriptor_Struct* item_struct = dynamic_cast<TypeDescriptor_Struct*>(itemType);
+
+        //the rows depend on the item count, so a form built without the object shows nothing
+        if (!item_struct || !type_struct || !win->build_obj || tree_0.empty())
+            return;
+
+        int m_i = tree_0[tree_0.size() - 1];
+        Member& member = type_struct->members[m_i];
+        size_t offset = member.offset + offset_base;
+
+        //the vector, in the object the form is built for
+        char* p = (char*)win->build_obj;
+        for (const form_vector_link& link : win->vec_stack)
+            p = (char*)link.type->getItem_nc(p + link.offset, link.index);
+
+        size_t n_items = getSize(p + offset);
+
+        member.item_expanded.resize(n_items, 0);
+
+        std::string name = member.getDisplayName();
+
+        //"Keys" -> "Key 1", "Key 2"...
+        std::string item_name = "Item";
+        if (name.size() > 1 && name[name.size() - 1] == 's')
+            item_name = name.substr(0, name.size() - 1);
+
+        {
+            std::stringstream ss;
+            ss << name << " (" << n_items << ")";
+
+            List_FormField* f = new List_FormField();
+            f->init(ss.str(), tree_0, offset, tab, bVisible);
+            f->kind = LIST_FIELD_HEADER;
+            f->list_type = this;
+            f->editable = bEditable;
+            win->addEditField(f);
+        }
+
+        for (size_t i = 0; i < n_items; i++)
+        {
+            bool expanded = member.item_expanded[i] != 0;
+
+            std::vector<int> tree_i = tree_0;
+            tree_i.push_back((int)i);
+
+            {
+                std::stringstream ss;
+                ss << item_name << " " << (i + 1);
+
+                List_FormField* f = new List_FormField();
+                f->init(ss.str(), tree_i, offset, tab + 1, bVisible);
+                f->kind = LIST_FIELD_ITEM;
+                f->item_index = (int)i;
+                f->item_expanded = expanded;
+                f->list_type = this;
+                f->editable = bEditable;
+                win->addEditField(f);
+            }
+
+            win->vec_stack.push_back(form_vector_link{ this, offset, (int)i });
+
+            for (int j = 0; j < (int)item_struct->members.size(); j++)
+            {
+                if (TypeDescriptor_Struct::isMemberHidden(item_struct->members[j]))
+                    continue;
+
+                std::vector<int> tree = tree_i;
+                tree.push_back(j);
+                item_struct->members[j].type->addFormWidget(win, item_struct, tree, 0, expanded && bVisible,
+                    bEditable && (item_struct->members[j].flags & FLAG_NON_EDITABLE) == 0, tab + 2);
+            }
+
+            win->vec_stack.pop_back();
+        }
     }
 
     void TypeDescriptor_Struct::addFormWidget(Reflected_GUI_Edit_Form* win, TypeDescriptor_Struct* type_struct, std::vector<int> tree_0, size_t offset_base, bool bVisible, bool bEditable, int tab)
@@ -738,6 +822,8 @@ void Reflected_GUI_Edit_Form::adjustCellDimensions()
 
 void Reflected_GUI_Edit_Form::addEditField(FormField* new_f)
 {
+    new_f->vec_path = vec_stack;
+
     if(!this->edit_fields)
         this->edit_fields=new_f;
     else
@@ -1752,6 +1838,119 @@ bool ActionButton_FormField::clickButton(s32 id, reflected_tool_base* base)
 
     //nothing to write back to the object
     return true;
+}
+
+//
+// List (std::vector of a reflected struct)
+//
+
+int List_FormField::addWidget(Reflected_GUI_Edit_Form* win, int ID, int row)
+{
+    BEGIN_WIDGET()
+
+    addStaticTextLabel(text, row, tab, ID);
+
+    //the buttons are added in postCreateElement, once the columns are laid out
+
+    END_WIDGET()
+}
+
+void List_FormField::postCreateElement(Reflected_GUI_Edit_Form* win)
+{
+    //may be called again if the cells are re-laid out; only add the buttons once
+    if (buttons_added)
+        return;
+    buttons_added = true;
+
+    gui::IGUIEnvironment* env = device->getGUIEnvironment();
+
+    if (kind == LIST_FIELD_ITEM)
+    {
+        //+/- just left of the label, as for an expandable struct
+        int box_size = env->getSkin()->getSize(EGDS_WINDOW_BUTTON_WIDTH);
+        int x = tab * box_size - box_size;
+        int y = win->line_height * my_row + (win->line_height - box_size) / 2;
+
+        Flat_Button* ex_button = new Flat_Button(env, win, my_ID + 1, core::rect<s32>(x, y, x + box_size, y + box_size));
+        ex_button->setText(item_expanded ? L"-" : L"+");
+        ex_button->drop();
+    }
+
+    if (!editable)
+        return;
+
+    core::recti r = win->getCell(my_row, 1);
+
+    const wchar_t* label = (kind == LIST_FIELD_HEADER) ? L"Add" : L"Remove";
+    int button_id = (kind == LIST_FIELD_HEADER) ? my_ID + 1 : my_ID + 2;
+    int button_width = env->getSkin()->getFont()->getDimension(L"Remove").Width + 16;
+
+    core::recti r0(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + button_width, r.LowerRightCorner.Y);
+
+    env->addButton(r0, win, button_id, label);
+}
+
+void List_FormField::setActive(int status)
+{
+    if (!bVisible || !owner)
+        return;
+
+    //CELL_STATUS_NONE: several objects are selected and their lists differ, so the list
+    //can't be changed (the item fields are greyed out the same way)
+    if (status != CELL_STATUS_NONE && status != CELL_STATUS_ACTIVE && status != CELL_STATUS_MODIFIED)
+        return;
+
+    bool enable = status != CELL_STATUS_NONE;
+
+    int button_id = (kind == LIST_FIELD_HEADER) ? my_ID + 1 : my_ID + 2;
+    if (gui::IGUIElement* e = owner->getElementFromId(button_id, true))
+        e->setEnabled(enable);
+}
+
+int List_FormField::clickListButton(s32 id, void* obj, std::vector<char>& expanded)
+{
+    if (!obj || !list_type)
+        return LIST_CLICK_NONE;
+
+    void* vec = (char*)base(obj) + offset;
+    size_t n_items = list_type->getSize(vec);
+
+    if (kind == LIST_FIELD_HEADER)
+    {
+        if (id != my_ID + 1 || !editable)
+            return LIST_CLICK_NONE;
+
+        list_type->allocate(vec, n_items + 1);
+
+        //show the new item open
+        expanded.resize(n_items + 1, 0);
+        expanded[n_items] = 1;
+
+        return LIST_CLICK_DATA;
+    }
+
+    //the +/- button, or the item's label
+    if (id == my_ID || id == my_ID + 1)
+    {
+        if ((int)expanded.size() <= item_index)
+            expanded.resize(item_index + 1, 0);
+
+        expanded[item_index] = expanded[item_index] ? 0 : 1;
+
+        return LIST_CLICK_VIEW;
+    }
+
+    if (id == my_ID + 2 && editable && item_index < (int)n_items)
+    {
+        list_type->erase(vec, item_index);
+
+        if (item_index < (int)expanded.size())
+            expanded.erase(expanded.begin() + item_index);
+
+        return LIST_CLICK_DATA;
+    }
+
+    return LIST_CLICK_NONE;
 }
 
 //
